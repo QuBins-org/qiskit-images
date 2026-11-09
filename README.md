@@ -5,8 +5,8 @@
 
 **Prebuilt Qiskit environments.** Click a launch badge to run in your
 browser via mybinder, or `docker pull` on your laptop. Pick the
-Qiskit version you need; the image is signed, scanned, and rebuilt
-daily.
+Qiskit version you need; the image is signed, scanned daily, and
+rebuilt as soon as a security fix is available.
 
 > *QuBins* — the place for your QuBits: prebuilt quantum compartments,
 > pick one, run your Qiskit notebook on (my)binder or as a container
@@ -20,8 +20,11 @@ daily.
   identity scoped to this repo (see [Verifying images](#verifying-images)).
 - **Trivy-scanned** — HIGH/CRITICAL findings with available fixes
   block the build.
-- **Daily rebuilt** — a cron at 04:00 UTC absorbs upstream base-image
-  CVE fixes within a day, even when no commit lands.
+- **Scanned daily** — a cron at 04:00 UTC scans every published image
+  and rebuilds the ones with a fixable HIGH/CRITICAL vulnerability, so
+  upstream fixes arrive within a day, even when no commit lands. Every
+  image is also rebuilt at least weekly (older minors every two weeks)
+  to pick up patch releases.
 - **Multi-arch** — `linux/amd64` and `linux/arm64` (Apple Silicon,
   Graviton). Both arches must build for a release to publish.
 - **SLSA provenance** — build attestations attached to every published
@@ -112,7 +115,7 @@ or patched; use one of the 2.x tags.
 If you maintain a tutorial, course, or sample repo that needs a
 specific Qiskit version, you can give readers a one-click Binder
 launch link, and optionally a Markdown badge to embed in your README.
-Readers land in a verified, daily-rebuilt Qiskit container on
+Readers land in a verified, daily-scanned Qiskit container on
 [mybinder.org](https://mybinder.org) — no environment setup on the
 reader's machine, no Qiskit-version drift between authoring and
 reading. doQumentation uses these images to [run IBM Quantum's Qiskit
@@ -136,11 +139,11 @@ badge Markdown, if you want one).
 | You want | Link to | Kept warm on mybinder | What changes |
 |---|---|---|---|
 | Fastest start, always the newest Qiskit | `latest-xl` | yes | jumps to each new Qiskit minor, which can break notebooks |
-| A fixed Qiskit minor with current fixes (the usual pick) | the newest minor's xl, now `2.5-xl` | yes, while it is the newest minor | patch releases and security fixes, nightly |
+| A fixed Qiskit minor with current fixes (the usual pick) | the newest minor's xl, now `2.5-xl` | yes, while it is the newest minor | security fixes within a day, patch releases within a week |
 | An exact, frozen environment (a course, a release) | a monthly snapshot, e.g. `2.5-xl-20261008` | no | never; kept for 12 months ([Pinning](#pinning-an-image-downstream-projects)) |
 
 "Kept warm" means a scheduled job builds the image on mybinder.org's
-servers after every nightly and again each afternoon, so readers don't
+servers after every nightly run and again each afternoon, so readers don't
 wait for that build. mybinder is a free, shared service, so we warm
 only the images people actually launch: the newest minor's xl (which
 `latest-xl` shares) and a few others with steady traffic, listed in
@@ -149,7 +152,9 @@ tag launches too; its first reader on each mybinder server waits a few
 minutes longer while it is built. Even a warm image can take a minute
 or more on a server machine that hasn't pulled it yet.
 
-Older minors (`2.4-xl`, `2.3-xl`, ...) keep being rebuilt nightly, but
+Older minors (`2.4-xl`, `2.3-xl`, ...) keep being scanned nightly and
+rebuilt when needed (the three newest minors at least weekly, older
+ones at least every two weeks), but
 there is no fixed retirement schedule. When a minor is retired, it is
 announced in this README (see [Versions](#versions)); its tags stay
 pullable but are no longer rebuilt or patched, as happened with
@@ -262,12 +267,14 @@ Add `-d` for detached, `--name qubins` to allow `docker stop qubins`.
 
 ### Pinning an image (downstream projects)
 
-Every tag above is rebuilt nightly to pick up security fixes. Each
-rebuild produces a new digest, and old digests are garbage-collected a
-few days later. **Don't pin a nightly digest**: it will stop pulling.
+Every tag above is rebuilt regularly to pick up security fixes (see
+[Staying current](#staying-current)). Each rebuild produces a new
+digest, and old digests are garbage-collected a few days later.
+**Don't pin a rebuilt digest**: it will stop pulling.
 
-Instead, pin a **monthly snapshot**. The first nightly of each month
-also publishes `<version>-YYYYMMDD`, dated by the day that nightly ran
+Instead, pin a **monthly snapshot**. The first nightly rebuild of a
+version each month also publishes `<version>-YYYYMMDD`, dated by the
+day that rebuild ran
 (the first set, made when snapshots started, is `-20261008`, so the
 date is not always the 1st).
 That tag is never moved and is kept for 12 months, so the tag and its
@@ -437,9 +444,15 @@ machine that already has the image takes seconds; otherwise pulling it
 
 ### Staying current
 
-- A daily cron reruns the full matrix on `main`, so upstream
-  base-image CVE fixes flow into published images within a day even
-  when no one pushes a commit.
+- A daily cron scans every published image on `main` and rebuilds a
+  version when it has a fixable HIGH/CRITICAL vulnerability, when its
+  inputs changed since it was built, or when it is due: every 7 days
+  for the three newest Qiskit minors, every 14 days for older ones.
+  Upstream CVE fixes flow into published images within a day even when
+  no one pushes a commit, without rebuilding all 36 images every night.
+- A PR that changes the Dockerfile, the workflow or the scan setup
+  builds a canary set (one small, xl, xxl and rise image); the full
+  matrix runs once, after the merge.
 - Dependabot watches three ecosystems: the docker base image, the GHA
   action versions, and the pip pins in the `LATEST_QISKIT` minor's
   `requirements.txt` files. Each Dependabot PR runs through the same

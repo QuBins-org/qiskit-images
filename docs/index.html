@@ -4,21 +4,21 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>QuBins — prebuilt Qiskit environments for Binder and Docker</title>
-<meta name="description" content="Prebuilt, signed, daily-rebuilt Qiskit container images. Launch in Binder with one click or pull with Docker.">
+<meta name="description" content="Prebuilt, signed, daily-scanned Qiskit container images. Launch in Binder with one click or pull with Docker.">
 <link rel="canonical" href="https://qubins.org/">
 
 <!-- Open Graph / social cards -->
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="QuBins">
 <meta property="og:title" content="QuBins — prebuilt Qiskit environments for Binder and Docker">
-<meta property="og:description" content="Prebuilt, signed, daily-rebuilt Qiskit container images. Launch in Binder with one click or pull with Docker.">
+<meta property="og:description" content="Prebuilt, signed, daily-scanned Qiskit container images. Launch in Binder with one click or pull with Docker.">
 <meta property="og:url" content="https://qubins.org/">
 <meta property="og:image" content="https://qubins.org/og-image.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="QuBins — prebuilt Qiskit environments for Binder and Docker">
-<meta name="twitter:description" content="Prebuilt, signed, daily-rebuilt Qiskit container images. Launch in Binder with one click or pull with Docker.">
+<meta name="twitter:description" content="Prebuilt, signed, daily-scanned Qiskit container images. Launch in Binder with one click or pull with Docker.">
 <meta name="twitter:image" content="https://qubins.org/og-image.png">
 
 <!-- Structured data: a free, browser-launchable developer tool backed by an OSS repo -->
@@ -31,7 +31,7 @@
       "@id": "https://qubins.org/#app",
       "name": "QuBins",
       "url": "https://qubins.org/",
-      "description": "Prebuilt, signed, daily-rebuilt Qiskit container images. Launch in Binder with one click or pull with Docker.",
+      "description": "Prebuilt, signed, daily-scanned Qiskit container images. Launch in Binder with one click or pull with Docker.",
       "applicationCategory": "DeveloperApplication",
       "operatingSystem": "Any (browser via Binder, or Docker linux/amd64 + linux/arm64)",
       "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
@@ -72,7 +72,7 @@
   <p class="trust-strip" aria-label="Why trust these images">
     <a href="#trust" title="cosign keyless OIDC">cosign-signed</a>
     <a href="#trust" title="Trivy HIGH/CRITICAL gated on every build">Trivy-scanned</a>
-    <a href="#trust" title="Daily cron at 04:00 UTC absorbs upstream base-image CVE fixes">daily-rebuilt</a>
+    <a href="#trust" title="Daily cron at 04:00 UTC scans every image and rebuilds to absorb CVE fixes">daily-scanned</a>
     <a href="#trust" title="linux/amd64 + linux/arm64 (Apple Silicon, Graviton)">multi-arch</a>
     <a href="#trust" title="Build provenance attestations attached to every published manifest">SLSA-attested</a>
   </p>
@@ -256,7 +256,7 @@
   <section id="catalog">
     <h2>All images</h2>
     <p class="hint">
-      Every image is daily-rebuilt, Trivy-scanned (HIGH/CRITICAL
+      Every image is Trivy-scanned daily (HIGH/CRITICAL
       gated), and cosign-signed via GitHub Actions OIDC. The Docker
       tag template for every row is:
       <code>docker run --rm -p 8888:8888 -v "$PWD:/home/jovyan/work" ghcr.io/qubins/images:&lt;tag&gt;</code>
@@ -380,15 +380,16 @@
       the dependency-tree rebuild.
     </p>
     <p>
-      A daily cron rebuilds everything against the current base image
-      to absorb upstream CVE fixes. Dependabot watches the docker base,
+      A daily cron scans every image and rebuilds the ones with an
+      upstream CVE fix to absorb; every image is also rebuilt at least
+      every one or two weeks. Dependabot watches the docker base,
       GitHub Action versions, and the latest Qiskit minor's pip pins.
     </p>
     <h3 id="trust">Why trust these images</h3>
     <ul>
       <li><strong>Scanned:</strong> every build is scanned with Trivy, and an
         image with a fixable HIGH or CRITICAL vulnerability is not published.</li>
-      <li><strong>Rebuilt daily:</strong> security fixes in the base image and
+      <li><strong>Scanned daily:</strong> security fixes in the base image and
         packages arrive within a day.</li>
       <li><strong>Signed and traceable:</strong> each image is signed with
         cosign (keyless, via GitHub Actions) and carries a SLSA build-provenance

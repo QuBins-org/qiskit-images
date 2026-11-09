@@ -13,8 +13,11 @@ on:
       # .trivyignore.yaml changes the scan verdict for every image (it gates
       # publish), so editing it must re-run the matrix — a new
       # suppression needs to be proven against a real build, and a
-      # removed one must re-block.
+      # removed one must re-block. The same goes for the scan script,
+      # and image-inputs.py decides each image's layer epoch.
       - '.trivyignore.yaml'
+      - '.github/scripts/trivy-scan.sh'
+      - '.github/scripts/image-inputs.py'
   # PRs from any branch (Dependabot's `dependabot/...` branches don't
   # match the push filter above, so without this they'd merge without
   # ever exercising the build + Trivy gate).
@@ -26,11 +29,13 @@ on:
       - 'docker/**'
       - '.github/workflows/build-matrix.yml'
       - '.trivyignore.yaml'
+      - '.github/scripts/trivy-scan.sh'
+      - '.github/scripts/image-inputs.py'
   schedule:
-    # Daily rebuild + scan + republish at 04:00 UTC (= 05:00 CET, 06:00
-    # CEST). Catches upstream base-image CVEs and dependency drift
-    # without waiting for a human-driven push. Always builds the full
-    # matrix — that's the whole point of the cron.
+    # Nightly at 04:00 UTC (= 05:00 CET, 06:00 CEST): scan every
+    # published image and rebuild only those that need it (see the
+    # scan-published job). Until 2026-11 this rebuilt all 36 images
+    # every night.
     - cron: '0 4 * * *'
   workflow_dispatch:
     inputs:
@@ -49,6 +54,17 @@ permissions:
   id-token: write     # cosign keyless signing via OIDC
   actions: read       # manifest job reads this run's per-arch build outcomes
 
+# One run at a time per PR, and per push branch other than main: a new
+# push cancels the run of the one before it, which the new run supersedes
+# (the planner diffs a PR against its base, and a branch push against
+# main, so nothing the cancelled run would have built is skipped). Runs on
+# main, nightlies and dispatches each get their own group (the run id) and
+# are never cancelled: a main run publishes, and a version-only push
+# builds only what it touched, so a later run doesn't cover it.
+concurrency:
+  group: build-matrix-${{ (github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number)) || (github.event_name == 'push' && github.ref != 'refs/heads/main' && github.ref) || github.run_id }}
+  cancel-in-progress: true
+
 env:
   IMAGE: images
   # Qiskit minor that the :latest-<flavor> tags and latest-<flavor> stub
@@ -61,20 +77,166 @@ env:
   PUBLISH: ${{ github.ref == 'refs/heads/main' }}
 
 jobs:
+  # Nightly only: scan what is published instead of rebuilding all 36
+  # images. Rebuilding every night was the workflow's main cost (about
+  # 1,100 builds a month). A version is rebuilt when any arch of it:
+  #   - has fixable HIGH/CRITICAL findings (a rebuild picks up the fixed
+  #     apt/pip packages, and its own scan gates the publish as before),
+  #   - could not be scanned (missing tag, registry or DB trouble),
+  #   - was built from a revision whose image inputs (image-inputs.py)
+  #     changed since, e.g. after a failed build on main, or
+  #   - is older than its rebuild interval: 7 days for the newest three
+  #     Qiskit minors, 14 days for older ones. That rebuild absorbs
+  #     dependency drift without findings, such as a new Qiskit patch.
+  # One job scans everything remotely (Trivy reads the registry; nothing
+  # goes through Docker), and the layer-analysis cache carries over between
+  # nights, so unchanged layers aren't downloaded again.
+  scan-published:
+    name: scan published images
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    permissions:
+      contents: read
+      packages: read
+    outputs:
+      rebuild: ${{ steps.decide.outputs.rebuild }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The revision check diffs each image's build commit against HEAD.
+          fetch-depth: 0
+
+      - name: Compute lowercase owner
+        id: repo
+        run: echo "owner_lc=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Layer analysis only (package lists per layer digest, a few MB),
+      # not the vulnerability DBs, which are fetched fresh every night.
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/trivy/fanal
+          key: trivy-fanal-${{ github.run_id }}
+          restore-keys: trivy-fanal-
+
+      - name: Scan published tags and pick what to rebuild
+        id: decide
+        env:
+          REPO: ghcr.io/${{ steps.repo.outputs.owner_lc }}/${{ env.IMAGE }}
+        run: |
+          set -euo pipefail
+          # The planner's ALL list (newest minor first), parsed the way
+          # binder-warmup.yml does.
+          mapfile -t all < <(
+            awk '/^ *ALL=\(/{f=1;next} f && /^ *\)/{exit} f' \
+              .github/workflows/build-matrix.yml \
+            | grep -oE "'[^']+'" | tr -d "'"
+          )
+          if [ "${#all[@]}" -eq 0 ]; then
+            echo "::error::Could not read the ALL list from build-matrix.yml."
+            exit 1
+          fi
+          mapfile -t minors < <(printf '%s\n' "${all[@]}" | sed -E 's/-.*//' | awk '!seen[$0]++')
+          current=" ${minors[*]:0:3} "
+          echo "Rebuilt weekly: ${current}; every two weeks: the rest."
+          now="$(date -u +%s)"
+          rebuild=()
+          {
+            echo "### Nightly scan"
+            echo
+            echo "| Version | Decision |"
+            echo "|---|---|"
+          } >> "${GITHUB_STEP_SUMMARY}"
+          for v in "${all[@]}"; do
+            if [[ "${current}" == *" ${v%%-*} "* ]]; then max_days=7; else max_days=14; fi
+            mapfile -t inputs < <(python3 .github/scripts/image-inputs.py "${v}")
+            reasons=()
+            for arch in amd64 arm64; do
+              ref="${REPO}:${v}-${arch}"
+              report="${RUNNER_TEMP}/scan-${v}-${arch}.json"
+              rc=0
+              echo "::group::scan ${ref}"
+              .github/scripts/trivy-scan.sh "${ref}" \
+                --image-src remote --platform "linux/${arch}" \
+                --format json --output "${report}" || rc=$?
+              echo "::endgroup::"
+              case "${rc}" in
+                0) ;;
+                2)
+                  reasons+=("${arch}: fixable HIGH/CRITICAL findings")
+                  jq -r '.Results[]? | .Target as $t | .Vulnerabilities[]?
+                         | "  \(.Severity) \(.VulnerabilityID) \(.PkgName) \(.InstalledVersion) -> \(.FixedVersion) (\($t))"' \
+                    "${report}" | sort -u
+                  ;;
+                *)
+                  reasons+=("${arch}: no scan verdict")
+                  continue
+                  ;;
+              esac
+              label() {
+                jq -r --arg k "$1" '.Metadata.ImageConfig.config.Labels[$k] // empty' "${report}"
+              }
+              created="$(label org.opencontainers.image.created)"
+              rev="$(label org.opencontainers.image.revision)"
+              if ! built="$(date -u -d "${created}" +%s 2>/dev/null)"; then
+                reasons+=("${arch}: no build time label")
+              else
+                age_h=$(( (now - built) / 3600 ))
+                # 12 h of slack, so an image built at 04:20 is due on the
+                # seventh night, not the eighth.
+                if [ "${age_h}" -ge $(( max_days * 24 - 12 )) ]; then
+                  reasons+=("${arch}: built ${age_h} h ago, interval ${max_days} days")
+                fi
+              fi
+              if [ -z "${rev}" ] || ! git cat-file -e "${rev}^{commit}" 2>/dev/null; then
+                reasons+=("${arch}: build revision unknown")
+              elif ! git diff --quiet "${rev}" HEAD -- "${inputs[@]}"; then
+                reasons+=("${arch}: inputs changed since ${rev:0:7}")
+              fi
+            done
+            if [ "${#reasons[@]}" -gt 0 ]; then
+              rebuild+=("${v}")
+              joined="$(printf '%s; ' "${reasons[@]}")"
+              decision="rebuild: ${joined%; }"
+            else
+              decision="keep"
+            fi
+            echo "${v}: ${decision}"
+            echo "| ${v} | ${decision} |" >> "${GITHUB_STEP_SUMMARY}"
+          done
+          json="$(printf '%s\n' "${rebuild[@]}" | jq -R . | jq -sc 'map(select(. != ""))')"
+          echo "Rebuild: ${json}"
+          echo "rebuild=${json}" >> "${GITHUB_OUTPUT}"
+
   # Decide which versions to (re)build for this run. The full matrix is
-  # ~30 builds × both arches, so blindly rebuilding everything on a
-  # single-version dependabot bump is wasteful. Rules:
-  #   - schedule (cron): full matrix — that's the whole point.
-  #   - push/PR touching Dockerfile or this workflow: full matrix —
-  #     a Dockerfile change affects every image.
+  # 18 versions × both arches = 36 builds, so it runs only where it has
+  # to. Rules:
+  #   - schedule (cron): the versions scan-published picked, or the full
+  #     matrix if that job did not finish.
+  #   - push to main touching a universal input (Dockerfile, this
+  #     workflow, .trivyignore.yaml, the scan or inputs script): full
+  #     matrix — a Dockerfile change affects every image.
+  #   - PR or feature-branch push touching a universal input: the canary
+  #     set below, plus any versions/<v> the change touches. The full
+  #     matrix runs once, on main after the merge. For a full run before
+  #     merging, dispatch this workflow on the branch (versions "all").
   #   - push/PR touching only versions/<v>/**: just the affected <v>s.
   #   - workflow_dispatch: honor the `versions` input (default "all").
   #   - any other event (shouldn't happen): full matrix as a safe fallback.
   # Output is a JSON array consumed by build.strategy.matrix.version
-  # via fromJSON. An empty array would skip the build job entirely;
-  # the planner enforces a non-empty result by falling back to full.
+  # via fromJSON. An empty array skips the build and manifest jobs.
   plan:
     name: plan
+    needs: scan-published
+    # scan-published runs on schedule only; skipped elsewhere, so don't
+    # inherit its result. On schedule a failed scan falls back to full.
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     outputs:
       versions: ${{ steps.plan.outputs.versions }}
@@ -89,6 +251,9 @@ jobs:
         id: plan
         env:
           EVENT_NAME:    ${{ github.event_name }}
+          REF:           ${{ github.ref }}
+          SCAN_RESULT:   ${{ needs.scan-published.result }}
+          SCAN_REBUILD:  ${{ needs.scan-published.outputs.rebuild }}
           DISPATCH_ARG:  ${{ inputs.versions }}
           BEFORE_SHA:    ${{ github.event.before }}
           PR_BASE_SHA:   ${{ github.event.pull_request.base.sha }}
@@ -108,6 +273,12 @@ jobs:
             '2.1-small' '2.1-xl' '2.1-xl-rise'
             '2.0-small' '2.0-xl'
           )
+          # What a PR or feature branch builds when it touches a universal
+          # input: one target of each kind (small, xl, xxl, rise), where
+          # the kinds fail differently. 2.4-xxl is the largest image and
+          # the one that hits the runner's disk ceiling. Entries no longer
+          # in ALL are skipped with a warning.
+          CANARY=('2.6-small' '2.6-xl' '2.4-xxl' '2.1-xl-rise')
           to_json_array() {
             printf '%s\n' "$@" | jq -R . | jq -sc .
           }
@@ -122,7 +293,12 @@ jobs:
 
           case "${EVENT_NAME}" in
             schedule)
-              versions_json=$(full "scheduled cron")
+              if [ "${SCAN_RESULT}" = "success" ] && [ -n "${SCAN_REBUILD}" ]; then
+                versions_json="${SCAN_REBUILD}"
+                echo "Nightly: rebuilding what scan-published picked: ${versions_json}"
+              else
+                versions_json=$(full "nightly scan did not finish (result: ${SCAN_RESULT:-none})")
+              fi
               ;;
             workflow_dispatch)
               if [ -z "${DISPATCH_ARG}" ] || [ "${DISPATCH_ARG}" = "all" ]; then
@@ -156,10 +332,17 @@ jobs:
               ;;
             push|pull_request)
               # Compute the base SHA to diff against.
+              # A PR diffs against its base. A feature-branch push diffs
+              # against main, so a push whose run cancelled the previous
+              # one's (see concurrency) still covers that one's changes.
+              main_push=0
               if [ "${EVENT_NAME}" = "pull_request" ]; then
                 base="${PR_BASE_SHA}"
-              else
+              elif [ "${REF}" = "refs/heads/main" ]; then
+                main_push=1
                 base="${BEFORE_SHA}"
+              else
+                base="$(git merge-base origin/main "${HEAD_SHA}" 2>/dev/null || echo "${BEFORE_SHA}")"
               fi
               # First push to a branch has BEFORE_SHA = 000...0 — there
               # is no "previous" state to diff. Build everything.
@@ -174,8 +357,12 @@ jobs:
                 # Universal-rebuild triggers: Dockerfile, this workflow,
                 # or .trivyignore.yaml (a suppression change affects the scan
                 # verdict of every image, so all must re-scan).
-                if echo "${changed}" | grep -qE '^(Dockerfile|\.github/workflows/build-matrix\.yml|\.trivyignore\.yaml)$'; then
-                  versions_json=$(full "Dockerfile, workflow, or .trivyignore.yaml changed")
+                universal=0
+                if echo "${changed}" | grep -qE '^(Dockerfile|\.github/workflows/build-matrix\.yml|\.trivyignore\.yaml|\.github/scripts/(trivy-scan\.sh|image-inputs\.py))$'; then
+                  universal=1
+                fi
+                if [ "${universal}" -eq 1 ] && [ "${main_push}" -eq 1 ]; then
+                  versions_json=$(full "a universal input changed on main")
                 else
                   # Requirements dependency graph (pip `-r` includes):
                   #   <minor>-xxl  -r  <minor>-xl  -r  _xl-base.txt
@@ -237,6 +424,27 @@ jobs:
                       fi
                     fi
                   done
+                  if [ "${universal}" -eq 1 ]; then
+                    # Canary set plus whatever the change touched, in
+                    # ALL order, de-duplicated.
+                    wanted=("${selected[@]}")
+                    for c in "${CANARY[@]}"; do
+                      found=0
+                      for v in "${ALL[@]}"; do [ "${v}" = "${c}" ] && found=1 && break; done
+                      if [ "${found}" -eq 0 ]; then
+                        echo "::warning::Canary target ${c} is not in ALL; skipping it. Update CANARY."
+                        continue
+                      fi
+                      wanted+=("${c}")
+                    done
+                    selected=()
+                    for v in "${ALL[@]}"; do
+                      for w in "${wanted[@]}"; do
+                        [ "${v}" = "${w}" ] && { selected+=("${v}"); break; }
+                      done
+                    done
+                    echo "Universal input changed off main: canary set plus touched versions."
+                  fi
                   if [ "${#selected[@]}" -eq 0 ]; then
                     # No version-affecting changes at all. The path
                     # filter on the trigger should have prevented this
@@ -263,7 +471,10 @@ jobs:
   build:
     name: build ${{ matrix.version }} (${{ matrix.platform.arch }})
     needs: plan
-    if: needs.plan.outputs.versions != '[]'
+    # Explicit status check: without one, GitHub skips this job whenever
+    # any upstream job was skipped or failed, and scan-published is
+    # skipped on every event but the nightly (and may fail on one).
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.versions != '[]' }}
     runs-on: ${{ matrix.platform.runner }}
     strategy:
       fail-fast: false
@@ -320,24 +531,7 @@ jobs:
           VERSION: ${{ matrix.version }}
         run: |
           set -euo pipefail
-          mapfile -t inputs < <(python3 - "${VERSION}" <<'PY'
-          import os, re, sys
-          start = os.path.normpath(f"versions/{sys.argv[1]}/requirements.txt")
-          out, todo, seen = {"Dockerfile", "docker", os.path.dirname(start)}, [start], set()
-          while todo:
-              f = todo.pop()
-              if f in seen:
-                  continue
-              seen.add(f)
-              out.add(f)
-              with open(f, encoding="utf-8") as fh:
-                  for line in fh:
-                      m = re.match(r"\s*-[rc]\s+(\S+)", line)
-                      if m:
-                          todo.append(os.path.normpath(os.path.join(os.path.dirname(f), m.group(1))))
-          print("\n".join(sorted(out)))
-          PY
-          )
+          mapfile -t inputs < <(python3 .github/scripts/image-inputs.py "${VERSION}")
           echo "Epoch inputs: ${inputs[*]}"
           epoch="$(git log -1 --format=%ct -- "${inputs[@]}")"
           echo "SOURCE_DATE_EPOCH=${epoch}" >> "$GITHUB_ENV"
@@ -445,153 +639,19 @@ jobs:
       - name: Scan local image with Trivy
         env:
           IMAGE_REF: ghcr.io/${{ steps.repo.outputs.owner_lc }}/${{ env.IMAGE }}:${{ matrix.version }}-${{ matrix.platform.arch }}
+        # The install, the scan flags and the mirror retry live in the
+        # script, shared with the nightly scan-published job. The local
+        # image is single-platform, so Trivy finds it in the Docker daemon.
         run: |
           set -euo pipefail
-          # Install the pinned Trivy binary from Aqua's official image,
-          # pulled by digest from mirror.gcr.io (Docker Hub as fallback), and
-          # check the binary against a pinned SHA-256 before using it.
-          #
-          # Until 2026-11-04 this piped contrib/install.sh from Trivy's main
-          # branch into `sudo sh`, which broke in two ways. install.sh
-          # downloads the tarball via get.trivy.dev, which stopped resolving
-          # when the trivy.dev domain lapsed (aquasecurity/trivy#11537); and
-          # the aquasecurity GitHub organization now has an IP allow list, so
-          # its releases fail from Actions runners, through install.sh
-          # ("unable to find 'v0.70.0'", all 36 jobs, 2026-11-05..08) and
-          # through the API alike ("IP allow list enabled ... your IP address
-          # is not permitted"). The domain episode also showed the risk of a
-          # third-party script and domain in front of a binary run as root.
-          #
-          # The registries hold the same image (index digest below), and its
-          # binaries are byte-identical to the ones in the v0.70.0 release
-          # tarballs, whose checksums match trivy_0.70.0_checksums.txt and
-          # GitHub's asset digests (uploaded 2026-04-17). To bump Trivy,
-          # update the digest and both binary checksums together. A failed
-          # pull moves on to the next registry; a checksum mismatch fails.
-          install_trivy() {
-            local image=aquasec/trivy@sha256:be1190afcb28352bfddc4ddeb71470835d16462af68d310f9f4bca710961a41e
-            local sha registry ref container tmp
-            case "$(uname -m)" in
-              x86_64)  sha=379d59f24a4a828c55de5f0b91b6805cc35d13580180b658820e648611256166 ;;
-              aarch64) sha=5bf6066f08c972e0575660eaeb87b4f1bac0e527076dcbf88184bc9baa353f65 ;;
-              *) echo "::error::No pinned Trivy binary for $(uname -m)."; return 1 ;;
-            esac
-            for registry in mirror.gcr.io mirror.gcr.io docker.io; do
-              ref="${registry}/${image}"
-              if docker pull --quiet "${ref}" >/dev/null; then
-                tmp=$(mktemp -d)
-                container=$(docker create "${ref}")
-                docker cp "${container}:/usr/local/bin/trivy" "${tmp}/trivy"
-                docker rm "${container}" >/dev/null
-                if ! echo "${sha}  ${tmp}/trivy" | sha256sum --check --status; then
-                  echo "::error::trivy from ${ref} does not match its pinned SHA-256; not installing it."
-                  return 1
-                fi
-                sudo install -m 0755 "${tmp}/trivy" /usr/local/bin/trivy
-                rm -rf "${tmp}"
-                docker rmi "${ref}" >/dev/null || true
-                trivy --version
-                return 0
-              fi
-              echo "::warning::Could not pull ${ref}; trying the next registry in 10s"
-              sleep 10
-            done
-            echo "::error::Could not pull the Trivy image from any registry."
-            return 1
-          }
-          install_trivy
-          # Local image is single-platform (we built one), so no
-          # --platform needed; trivy will find it via docker daemon.
-          # --timeout 15m: the default is 5m, which the largest image
-          # (2.4-xxl) intermittently blows past while walking layers —
-          # `context deadline exceeded` flaked the push build in run
-          # 27875622108 even though the identical commit passed on its PR.
-          # The flag bounds the scan generously without masking a real
-          # hang (a genuinely stuck scan still fails at 15m).
-          #
-          # --skip-files: Ray's ray_dist.jar is excluded from the scan.
-          # It is a fat jar Ray vendors, pulled in only via
-          # qiskit-serverless, and nothing in this repo can patch its
-          # contents -- there is no pip package to floor, so the fix only
-          # ever arrives when Ray itself rebundles.
-          #
-          # It was being handled by adding each jackson CVE to
-          # .trivyignore, but that stopped scaling: CVE-2026-68497 on
-          # 09-29, then CVE-2026-89407 + CVE-2026-91776 on 10-02, then
-          # CVE-2026-89425 + CVE-2026-91777 in the very next run. An
-          # advisory batch against jackson 2.18.8 is landing in waves and
-          # each wave costs a red matrix and a PR, while the actionable
-          # content of every one of them is identical: none.
-          #
-          # Skipping the file states that honestly in one place instead of
-          # accruing an unbounded ID list. The trade is real -- a genuine
-          # future jar finding is also hidden -- but it was already
-          # unactionable, and the 2.5 line shows the actual remedy: it
-          # runs qiskit-serverless 0.35.1, whose Ray carries a patched
-          # jar, and it has passed every one of these waves.
-          #
-          # Trivy's DB download is the flakiest part of this job, and
-          # `--db-repository` does NOT provide the failover its
-          # "in order of priority" help text implies: v0.70.0 aborts on
-          # the first repo's error instead of trying the next. Verified
-          # against the binary — a bogus primary with a valid ghcr.io
-          # secondary still dies with the same "1 error occurred"
-          # signature we got when mirror.gcr.io answered a runner with
-          # 403 Forbidden on 2026-08-20 (run 32331781162), failing
-          # 2.1-small amd64 with no CVE involved.
-          #
-          # So walk the mirrors here instead. The retry must never
-          # swallow a real CVE verdict, so the two outcomes are split by
-          # exit code:
-          #   1 = trivy error (DB download, registry, scan init) -> retry
-          #   2 = vulnerabilities found                          -> fail
-          # `--exit-code 2` is what makes that distinction possible.
-          # With the default 1 a findings verdict is indistinguishable
-          # from a network blip, so a retry loop would re-run the gate
-          # it is supposed to enforce. This also covers the Java DB
-          # (Ray's jars in xl/xxl), which has the same no-failover flaw
-          # and is fetched lazily mid-scan; pre-downloading it in every
-          # job would cost far more than retrying the rare failure.
-          attempt=0
-          for repos in \
-            "mirror.gcr.io/aquasec/trivy-db:2|mirror.gcr.io/aquasec/trivy-java-db:1" \
-            "ghcr.io/aquasecurity/trivy-db:2|ghcr.io/aquasecurity/trivy-java-db:1" \
-            "ghcr.io/aquasecurity/trivy-db:2|ghcr.io/aquasecurity/trivy-java-db:1"; do
-            attempt=$((attempt + 1))
-            rc=0
-            # --ignorefile: the YAML form, so an entry can carry `paths:`
-            # (plain .trivyignore is per-ID only and image-wide).
-            trivy image \
-              --timeout 15m \
-              --ignorefile .trivyignore.yaml \
-              --skip-files 'opt/conda/lib/python3.13/site-packages/ray/jars/ray_dist.jar' \
-              --severity HIGH,CRITICAL \
-              --ignore-unfixed \
-              --exit-code 2 \
-              --db-repository "${repos%%|*}" \
-              --java-db-repository "${repos##*|}" \
-              "$IMAGE_REF" || rc=$?
-            case "${rc}" in
-              0)
-                echo "Trivy: no fixable HIGH/CRITICAL findings."
-                exit 0
-                ;;
-              2)
-                echo "::error::Trivy found fixable HIGH/CRITICAL vulnerabilities in ${IMAGE_REF}. Fix or suppress in .trivyignore.yaml before this image can publish."
-                exit 1
-                ;;
-              *)
-                if [ "${attempt}" -lt 3 ]; then
-                  echo "::warning::Trivy errored (rc=${rc}) on attempt ${attempt} via ${repos%%|*}; retrying."
-                  sleep $((attempt * 15))
-                else
-                  echo "::warning::Trivy errored (rc=${rc}) on final attempt ${attempt} via ${repos%%|*}."
-                fi
-                ;;
-            esac
-          done
-          echo "::error::Trivy failed to run after ${attempt} attempts (never reached a scan verdict)."
-          exit 1
+          rc=0
+          .github/scripts/trivy-scan.sh "${IMAGE_REF}" || rc=$?
+          case "${rc}" in
+            0) echo "Trivy: no fixable HIGH/CRITICAL findings." ;;
+            2) echo "::error::Trivy found fixable HIGH/CRITICAL vulnerabilities in ${IMAGE_REF}. Fix or suppress in .trivyignore.yaml before this image can publish."
+               exit 1 ;;
+            *) exit 1 ;;
+          esac
 
       - name: Launch canary notebook inside the image
         env:
@@ -747,6 +807,7 @@ jobs:
     # level inside.
     if: >-
       always() && !cancelled() &&
+      needs.plan.result == 'success' &&
       needs.plan.outputs.versions != '[]' &&
       github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
