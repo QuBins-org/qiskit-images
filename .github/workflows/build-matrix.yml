@@ -444,53 +444,60 @@ jobs:
 
       - name: Scan local image with Trivy
         env:
+          GH_TOKEN: ${{ github.token }}   # gh release download (Trivy install)
           IMAGE_REF: ghcr.io/${{ steps.repo.outputs.owner_lc }}/${{ env.IMAGE }}:${{ matrix.version }}-${{ matrix.platform.arch }}
         run: |
           set -euo pipefail
-          # Installing the binary is its own network dependency, and it is
-          # NOT covered by the scan retry further down: under `set -e` a
-          # failure here aborts the step before that loop is ever reached.
-          # On 2026-09-05 (run 33953811481) it did exactly that, failing
-          # 2.1-xl arm64 -- alone out of 34 build jobs -- with
-          #   trivy crit unable to find 'v0.70.0'
-          # while the same pinned tag installed fine in every sibling job
-          # and in the runs on either side of it.
+          # Install the pinned Trivy release from its GitHub release assets
+          # through the authenticated API, and check it against a pinned
+          # SHA-256 before running it with sudo.
           #
-          # That message does not mean the release is gone. install.sh
-          # resolves the tag in github_release() by fetching
-          #   https://github.com/aquasecurity/trivy/releases/<tag>
-          # with `Accept:application/json` -- the github.com web endpoint,
-          # not api.github.com -- and treats an empty body as "not found":
-          #   json=$(http_copy "$giturl" "Accept:application/json")
-          #   test -z "$json" && return 1
-          # http_copy yields an empty string on any non-200, so a 5xx, a
-          # throttle, or a dropped connection is indistinguishable from a
-          # genuinely deleted tag. Because it is the web endpoint rather
-          # than the API, handing install.sh a GITHUB_TOKEN would not raise
-          # any rate limit -- retrying is the fix that actually applies.
+          # Until 2026-11-04 this piped contrib/install.sh from Trivy's main
+          # branch into `sudo sh`. That broke twice: install.sh downloads the
+          # tarball via get.trivy.dev, which stopped resolving when the
+          # trivy.dev domain lapsed to a parking page (aquasecurity/trivy
+          # #11537), and it looks the tag up on the unauthenticated github.com
+          # web endpoint, which then failed "unable to find 'v0.70.0'" in all
+          # 36 build jobs on four nightly runs in a row (2026-11-05..08). The
+          # domain episode also showed the risk: whoever controls that domain
+          # controls the binary we run as root, and install.sh fetched the
+          # checksum next to it.
           #
-          # Three attempts with linear backoff, and confirm the binary
-          # actually runs so a truncated curl|sh (the script guards against
-          # this itself, see its own "cuts off the end" note) cannot pass
-          # as a success. A genuinely removed tag still fails all three and
-          # surfaces the same message -- this defers a real error, never
-          # hides one, and gates nothing security-relevant: the scan verdict
-          # downstream is what enforces the CVE policy.
+          # `gh release download` goes through api.github.com with the job
+          # token. The checksums are from trivy_0.70.0_checksums.txt and match
+          # GitHub's own asset digests (uploaded 2026-04-17). To bump Trivy,
+          # update the version and both checksums together. Three attempts
+          # with linear backoff cover transient API errors; a checksum
+          # mismatch fails at once.
           install_trivy() {
-            local attempt
+            local version=0.70.0 asset sha attempt tmp
+            case "$(uname -m)" in
+              x86_64)  asset="trivy_${version}_Linux-64bit.tar.gz"
+                       sha=8b4376d5d6befe5c24d503f10ff136d9e0c49f9127a4279fd110b727929a5aa9 ;;
+              aarch64) asset="trivy_${version}_Linux-ARM64.tar.gz"
+                       sha=2f6bb988b553a1bbac6bdd1ce890f5e412439564e17522b88a4541b4f364fc8d ;;
+              *) echo "::error::No pinned Trivy build for $(uname -m)."; return 1 ;;
+            esac
+            tmp=$(mktemp -d)
             for attempt in 1 2 3; do
-              if curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh \
-                   | sudo sh -s -- -b /usr/local/bin v0.70.0 \
-                 && trivy --version >/dev/null 2>&1; then
-                return 0
+              if gh release download "v${version}" --repo aquasecurity/trivy \
+                   --pattern "${asset}" --dir "${tmp}" --clobber; then
+                break
               fi
-              if [ "${attempt}" -lt 3 ]; then
-                echo "::warning::Trivy install attempt ${attempt} failed; retrying in $((attempt * 10))s"
-                sleep $((attempt * 10))
+              if [ "${attempt}" -eq 3 ]; then
+                echo "::error::Could not download ${asset} after 3 attempts."
+                return 1
               fi
+              echo "::warning::Trivy download attempt ${attempt} failed; retrying in $((attempt * 10))s"
+              sleep $((attempt * 10))
             done
-            echo "::error::Trivy install failed after 3 attempts (could not fetch or run v0.70.0)."
-            return 1
+            if ! echo "${sha}  ${tmp}/${asset}" | sha256sum --check --status; then
+              echo "::error::${asset} does not match its pinned SHA-256; not installing it."
+              return 1
+            fi
+            sudo tar -xzf "${tmp}/${asset}" -C /usr/local/bin trivy
+            rm -rf "${tmp}"
+            trivy --version
           }
           install_trivy
           # Local image is single-platform (we built one), so no
