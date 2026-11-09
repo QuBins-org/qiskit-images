@@ -444,60 +444,60 @@ jobs:
 
       - name: Scan local image with Trivy
         env:
-          GH_TOKEN: ${{ github.token }}   # gh release download (Trivy install)
           IMAGE_REF: ghcr.io/${{ steps.repo.outputs.owner_lc }}/${{ env.IMAGE }}:${{ matrix.version }}-${{ matrix.platform.arch }}
         run: |
           set -euo pipefail
-          # Install the pinned Trivy release from its GitHub release assets
-          # through the authenticated API, and check it against a pinned
-          # SHA-256 before running it with sudo.
+          # Install the pinned Trivy binary from Aqua's official image,
+          # pulled by digest from mirror.gcr.io (Docker Hub as fallback), and
+          # check the binary against a pinned SHA-256 before using it.
           #
           # Until 2026-11-04 this piped contrib/install.sh from Trivy's main
-          # branch into `sudo sh`. That broke twice: install.sh downloads the
-          # tarball via get.trivy.dev, which stopped resolving when the
-          # trivy.dev domain lapsed to a parking page (aquasecurity/trivy
-          # #11537), and it looks the tag up on the unauthenticated github.com
-          # web endpoint, which then failed "unable to find 'v0.70.0'" in all
-          # 36 build jobs on four nightly runs in a row (2026-11-05..08). The
-          # domain episode also showed the risk: whoever controls that domain
-          # controls the binary we run as root, and install.sh fetched the
-          # checksum next to it.
+          # branch into `sudo sh`, which broke in two ways. install.sh
+          # downloads the tarball via get.trivy.dev, which stopped resolving
+          # when the trivy.dev domain lapsed (aquasecurity/trivy#11537); and
+          # the aquasecurity GitHub organization now has an IP allow list, so
+          # its releases fail from Actions runners, through install.sh
+          # ("unable to find 'v0.70.0'", all 36 jobs, 2026-11-05..08) and
+          # through the API alike ("IP allow list enabled ... your IP address
+          # is not permitted"). The domain episode also showed the risk of a
+          # third-party script and domain in front of a binary run as root.
           #
-          # `gh release download` goes through api.github.com with the job
-          # token. The checksums are from trivy_0.70.0_checksums.txt and match
-          # GitHub's own asset digests (uploaded 2026-04-17). To bump Trivy,
-          # update the version and both checksums together. Three attempts
-          # with linear backoff cover transient API errors; a checksum
-          # mismatch fails at once.
+          # The registries hold the same image (index digest below), and its
+          # binaries are byte-identical to the ones in the v0.70.0 release
+          # tarballs, whose checksums match trivy_0.70.0_checksums.txt and
+          # GitHub's asset digests (uploaded 2026-04-17). To bump Trivy,
+          # update the digest and both binary checksums together. A failed
+          # pull moves on to the next registry; a checksum mismatch fails.
           install_trivy() {
-            local version=0.70.0 asset sha attempt tmp
+            local image=aquasec/trivy@sha256:be1190afcb28352bfddc4ddeb71470835d16462af68d310f9f4bca710961a41e
+            local sha registry ref container tmp
             case "$(uname -m)" in
-              x86_64)  asset="trivy_${version}_Linux-64bit.tar.gz"
-                       sha=8b4376d5d6befe5c24d503f10ff136d9e0c49f9127a4279fd110b727929a5aa9 ;;
-              aarch64) asset="trivy_${version}_Linux-ARM64.tar.gz"
-                       sha=2f6bb988b553a1bbac6bdd1ce890f5e412439564e17522b88a4541b4f364fc8d ;;
-              *) echo "::error::No pinned Trivy build for $(uname -m)."; return 1 ;;
+              x86_64)  sha=379d59f24a4a828c55de5f0b91b6805cc35d13580180b658820e648611256166 ;;
+              aarch64) sha=5bf6066f08c972e0575660eaeb87b4f1bac0e527076dcbf88184bc9baa353f65 ;;
+              *) echo "::error::No pinned Trivy binary for $(uname -m)."; return 1 ;;
             esac
-            tmp=$(mktemp -d)
-            for attempt in 1 2 3; do
-              if gh release download "v${version}" --repo aquasecurity/trivy \
-                   --pattern "${asset}" --dir "${tmp}" --clobber; then
-                break
+            for registry in mirror.gcr.io mirror.gcr.io docker.io; do
+              ref="${registry}/${image}"
+              if docker pull --quiet "${ref}" >/dev/null; then
+                tmp=$(mktemp -d)
+                container=$(docker create "${ref}")
+                docker cp "${container}:/usr/local/bin/trivy" "${tmp}/trivy"
+                docker rm "${container}" >/dev/null
+                if ! echo "${sha}  ${tmp}/trivy" | sha256sum --check --status; then
+                  echo "::error::trivy from ${ref} does not match its pinned SHA-256; not installing it."
+                  return 1
+                fi
+                sudo install -m 0755 "${tmp}/trivy" /usr/local/bin/trivy
+                rm -rf "${tmp}"
+                docker rmi "${ref}" >/dev/null || true
+                trivy --version
+                return 0
               fi
-              if [ "${attempt}" -eq 3 ]; then
-                echo "::error::Could not download ${asset} after 3 attempts."
-                return 1
-              fi
-              echo "::warning::Trivy download attempt ${attempt} failed; retrying in $((attempt * 10))s"
-              sleep $((attempt * 10))
+              echo "::warning::Could not pull ${ref}; trying the next registry in 10s"
+              sleep 10
             done
-            if ! echo "${sha}  ${tmp}/${asset}" | sha256sum --check --status; then
-              echo "::error::${asset} does not match its pinned SHA-256; not installing it."
-              return 1
-            fi
-            sudo tar -xzf "${tmp}/${asset}" -C /usr/local/bin trivy
-            rm -rf "${tmp}"
-            trivy --version
+            echo "::error::Could not pull the Trivy image from any registry."
+            return 1
           }
           install_trivy
           # Local image is single-platform (we built one), so no
