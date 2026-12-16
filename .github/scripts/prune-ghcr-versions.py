@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prune unreferenced GHCR container versions for ghcr.io/qubins/images.
+"""Prune unreferenced GHCR container versions for ghcr.io/qubins-org/images.
 
 WHY THIS EXISTS
 ---------------
@@ -87,8 +87,8 @@ import urllib.request
 from pathlib import Path
 from urllib.parse import urlsplit
 
-GH_ORG = "QuBins"
-GH_PACKAGE = "images"  # ghcr.io/qubins/images
+GH_ORG = "QuBins-org"
+GH_PACKAGE = "images"  # ghcr.io/qubins-org/images
 REGISTRY_REPO = "qubins/images"
 
 GH_API = "https://api.github.com"

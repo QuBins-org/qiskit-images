@@ -25,8 +25,8 @@ Insert alphabetically-last (the table is append-ordered, not sorted):
 Append to the link-reference block below the table:
 
 ```markdown
-[qiskit]: https://github.com/QuBins/qiskit-images
-[qiskit_b]: https://mybinder.org/v2/gh/QuBins/qiskit-images/latest-xl
+[qiskit]: https://github.com/QuBins-org/qiskit-images
+[qiskit_b]: https://mybinder.org/v2/gh/QuBins-org/qiskit-images/latest-xl
 ```
 
 ## Before submitting

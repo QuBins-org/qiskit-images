@@ -11,7 +11,7 @@
     <text x="80" y="210" font-size="120" font-weight="800" fill="#e6edf3">QuBins</text>
     <text x="80" y="300" font-size="46" font-weight="600" fill="#58a6ff">Prebuilt Qiskit environments</text>
     <text x="80" y="372" font-size="34" fill="#8b949e">Launch in Binder with one click, or pull with Docker.</text>
-    <text x="80" y="420" font-size="34" fill="#8b949e">Signed, Trivy-scanned, multi-arch, rebuilt daily.</text>
+    <text x="80" y="420" font-size="34" fill="#8b949e">Signed, multi-arch, Trivy-scanned daily.</text>
     <g font-size="28" fill="#8b949e" font-weight="600">
       <text x="80" y="540">cosign-signed</text>
       <text x="320" y="540">·  Trivy-scanned</text>

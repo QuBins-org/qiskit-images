@@ -1,12 +1,19 @@
 # QuBins
 
-[![Build matrix](https://github.com/QuBins/qiskit-images/actions/workflows/build-matrix.yml/badge.svg)](https://github.com/QuBins/qiskit-images/actions/workflows/build-matrix.yml)
+[![Build matrix](https://github.com/QuBins-org/qiskit-images/actions/workflows/build-matrix.yml/badge.svg)](https://github.com/QuBins-org/qiskit-images/actions/workflows/build-matrix.yml)
 [![Qiskit Ecosystem](https://qisk.it/e-6c640264)](https://qisk.it/e)
 
 **Prebuilt Qiskit environments.** Click a launch badge to run in your
 browser via mybinder, or `docker pull` on your laptop. Pick the
-Qiskit version you need; the image is signed, scanned daily, and
-rebuilt as soon as a security fix is available.
+Qiskit version you need; the image is signed and scanned daily.
+Images of the two newest Qiskit minors are rebuilt as soon as a
+security fix is available, older ones at least monthly.
+
+> **Moved (December 2026):** QuBins now lives in the
+> [QuBins-org](https://github.com/QuBins-org) organization, and the
+> images are at `ghcr.io/qubins-org/images`. Images and snapshots
+> published earlier under `ghcr.io/qubins/images` are no longer
+> available; please update pins and `FROM` lines.
 
 > *QuBins* — the place for your QuBits: prebuilt quantum compartments,
 > pick one, run your Qiskit notebook on (my)binder or as a container
@@ -44,7 +51,7 @@ In your browser:
 On your laptop:
 
 ```sh
-docker run --rm -p 8888:8888 -v "$PWD:/home/jovyan/work" ghcr.io/qubins/images:latest-small
+docker run --rm -p 8888:8888 -v "$PWD:/home/jovyan/work" ghcr.io/qubins-org/images:latest-small
 ```
 
 Open the `http://127.0.0.1:8888/lab?token=…` URL it prints. Save your
@@ -119,9 +126,7 @@ they carried unfixable QPY-deserialisation CVEs (RCE in `< 1.4.2`,
 DoS in `< 1.3.0`) and were holding the base image back to a
 python-3.12 stream with a much larger CVE backlog. `1.4` followed
 once Qiskit 1.x reached end-of-life and stopped receiving fixes,
-including security fixes ([#162](https://github.com/QuBins/qiskit-images/issues/162)).
-Already-published `1.4-*` tags stay pullable but are no longer rebuilt
-or patched; use one of the 2.x tags.
+including security fixes. Use one of the 2.x tags.
 
 ## Launch your repo or notebook on QuBins
 
@@ -153,7 +158,7 @@ badge Markdown, if you want one).
 |---|---|---|---|
 | Fastest start, always the newest Qiskit | `latest-xl` | yes | jumps to each new Qiskit minor, which can break notebooks |
 | A fixed Qiskit minor with current fixes (the usual pick) | the newest minor's xl, now `2.5-xl` | yes, while it is the newest minor | security fixes within a day, patch releases within a week |
-| An exact, frozen environment (a course, a release) | a monthly snapshot, e.g. `2.5-xl-20261008` | no | never; kept for 12 months ([Pinning](#pinning-an-image-downstream-projects)) |
+| An exact, frozen environment (a course, a release) | a monthly snapshot, e.g. `2.5-xl-YYYYMMDD` | no | never; kept for 12 months ([Pinning](#pinning-an-image-downstream-projects)) |
 
 "Kept warm" means a scheduled job builds the image on mybinder.org's
 servers after every nightly run and again each afternoon, so readers don't
@@ -169,8 +174,7 @@ Older minors (`2.4-xl`, `2.3-xl`, ...) keep being scanned nightly and
 are rebuilt monthly (see [Rebuild tiers](#rebuild-tiers)), but
 there is no fixed retirement schedule. When a minor is retired, it is
 announced in this README (see [Versions](#versions)); its tags stay
-pullable but are no longer rebuilt or patched, as happened with
-[1.4](https://github.com/QuBins/qiskit-images/issues/162).
+pullable but are no longer rebuilt or patched, as happened with 1.4.
 
 ### What the badges look like
 
@@ -252,7 +256,7 @@ as `work/`:
 ```sh
 docker run --rm -p 8888:8888 \
   -v "$PWD:/home/jovyan/work" \
-  ghcr.io/qubins/images:latest-small
+  ghcr.io/qubins-org/images:latest-small
 ```
 
 Jupyter prints a tokenised URL once ready:
@@ -286,19 +290,17 @@ digest, and old digests are garbage-collected a few days later.
 
 Instead, pin a **monthly snapshot**. The first nightly rebuild of a
 version each month also publishes `<version>-YYYYMMDD`, dated by the
-day that rebuild ran
-(the first set, made when snapshots started, is `-20261008`, so the
-date is not always the 1st).
+day that rebuild ran (so the date is not always the 1st).
 That tag is never moved and is kept for 12 months, so the tag and its
 digest both stay pullable for a year:
 
 ```sh
-docker pull ghcr.io/qubins/images:2.5-xl-20261008
+docker pull ghcr.io/qubins-org/images:2.5-xl-YYYYMMDD
 ```
 
 Snapshots launch on Binder too, so a course can pin the exact
 environment its notebooks were tested against:
-`https://qubins.org/launch/?image=2.5-xl-20261008` (add `repo=`,
+`https://qubins.org/launch/?image=2.5-xl-YYYYMMDD` (add `repo=`,
 `path=` or `file=` as for any other tag). Each snapshot has an
 immutable git tag of the same name as its Binder stub, `FROM` the
 snapshot's digest. Because that commit never changes, mybinder builds
@@ -341,7 +343,7 @@ redirector read it, so it is treated as an interface:
       "flavor": "xl",                  // small | xl | xl-rise | xxl
       "is_latest": true,               // qiskit_minor == latest_qiskit
       "binder_tag": "2.5-xl",          // the tag, also the Binder stub branch
-      "docker_tag": "ghcr.io/qubins/images:2.5-xl",
+      "docker_tag": "ghcr.io/qubins-org/images:2.5-xl",
       "notes": "…",                    // optional caveat, shown as a footnote
       "ai_transpiler": false,          // xxl only: has qiskit-ibm-transpiler
       "digest": "sha256:fad5d385…",    // tonight's multi-arch index; moves nightly
@@ -503,8 +505,8 @@ machine that already has the image takes seconds; otherwise pulling it
 Every multi-arch tag is signed via cosign keyless OIDC:
 
 ```sh
-cosign verify ghcr.io/qubins/images:2.4-small \
-  --certificate-identity-regexp='^https://github.com/QuBins/qiskit-images/' \
+cosign verify ghcr.io/qubins-org/images:2.4-small \
+  --certificate-identity-regexp='^https://github.com/QuBins-org/qiskit-images/' \
   --certificate-oidc-issuer=https://token.actions.githubusercontent.com
 ```
 
@@ -512,7 +514,7 @@ Build provenance attestations are produced automatically by
 `docker/build-push-action`; see them via:
 
 ```sh
-docker buildx imagetools inspect ghcr.io/qubins/images:<tag> \
+docker buildx imagetools inspect ghcr.io/qubins-org/images:<tag> \
   --format '{{ json .Provenance }}'
 ```
 
@@ -531,7 +533,7 @@ offline, with `docker inspect --format '{{ json .Config.Labels }}' <image>`:
 | `org.opencontainers.image.created` | `2026-10-09T19:26:07Z` | build time |
 | `org.opencontainers.image.base.name` | `quay.io/jupyter/base-notebook:python-3.13` | base image |
 | `org.opencontainers.image.base.digest` | `sha256:4ef9cfd5…` | base image digest |
-| `org.opencontainers.image.source` | `https://github.com/QuBins/qiskit-images` | this repo |
+| `org.opencontainers.image.source` | `https://github.com/QuBins-org/qiskit-images` | this repo |
 | `org.opencontainers.image.licenses` | `Apache-2.0` | license of this repo's build recipe |
 
 The image config's own `Created` field is not the build time: builds

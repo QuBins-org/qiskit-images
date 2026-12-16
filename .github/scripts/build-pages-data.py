@@ -28,7 +28,7 @@ One entry per published image:
       "flavor":       "small" | "xl" | "xxl" | "xl-rise",
       "is_latest":    true,      # current LATEST_QISKIT minor
       "binder_tag":   "2.4-small",
-      "docker_tag":   "ghcr.io/qubins/images:2.4-small",
+      "docker_tag":   "ghcr.io/qubins-org/images:2.4-small",
       "notes":        "reduced set: ...",     # optional
       "ai_transpiler": false,                 # xxl only
       "digest":       "sha256:...",           # multi-arch index, tonight's
@@ -148,7 +148,7 @@ def xxl_without_transpiler_note(minor: str, fallback: str | None) -> str:
 REPO_ROOT = Path(__file__).resolve().parents[2]
 VERSIONS_DIR = REPO_ROOT / "versions"
 WORKFLOW_PATH = REPO_ROOT / ".github" / "workflows" / "build-matrix.yml"
-DOCKER_PREFIX = "ghcr.io/qubins/images"
+DOCKER_PREFIX = "ghcr.io/qubins-org/images"
 GHCR_HOST = "ghcr.io"
 GHCR_REPO = "qubins/images"  # lowercase to match GHCR canonicalisation
 SCHEMA_VERSION = 1

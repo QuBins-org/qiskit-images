@@ -3,8 +3,8 @@
 
 Two sources:
 
-1. GHCR publish freshness for ghcr.io/qubins/images. Uses the
-   GitHub Packages API (`GET /orgs/QuBins/packages/container/images/
+1. GHCR publish freshness for ghcr.io/qubins-org/images. Uses the
+   GitHub Packages API (`GET /orgs/QuBins-org/packages/container/images/
    versions`) authenticated with GITHUB_TOKEN to list every published
    container version and its tag list + push timestamp.
    (Historical note: GHCR's `download_count` is exposed by the API
@@ -125,8 +125,8 @@ _OPENER = urllib.request.build_opener(_SafeRedirectHandler)
 REPO_ROOT = Path(__file__).resolve().parents[2]
 OUT_PATH = REPO_ROOT / "docs" / "admin" / "stats.json"
 
-GH_ORG = "QuBins"
-GH_PACKAGE = "images"  # ghcr.io/qubins/images
+GH_ORG = "QuBins-org"
+GH_PACKAGE = "images"  # ghcr.io/qubins-org/images
 MYBINDER_REPO_SLUG = "qubins/qiskit-images"  # mybinder lowercases owner/repo
 MYBINDER_WINDOW_DAYS = 30
 MYBINDER_ARCHIVE = "https://archive.analytics.mybinder.org/events-{date}.jsonl"

@@ -1,11 +1,11 @@
-# Artifact Hub repository metadata for ghcr.io/qubins/images.
+# Artifact Hub repository metadata for ghcr.io/qubins-org/images.
 #
 # This file is NOT read from the git repo. Artifact Hub reads it from
 # the OCI registry, so it has to be pushed as an artifact next to the
 # images, once, with oras:
 #
 #   oras push \
-#     ghcr.io/qubins/images:artifacthub.io \
+#     ghcr.io/qubins-org/images:artifacthub.io \
 #     --config /dev/null:application/vnd.cncf.artifacthub.config.v1+json \
 #     artifacthub-repo.yml:application/vnd.cncf.artifacthub.repository-metadata.layer.v1+yaml
 #

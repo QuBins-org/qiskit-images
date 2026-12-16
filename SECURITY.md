@@ -19,8 +19,9 @@ volunteer project, so there is no bug bounty.
 You don't need to report privately when:
 
 - **A CVE is already public and fixed upstream**, but our image still
-  ships the old version. The nightly rebuild usually picks it up within
-  a day. If it hasn't after a few days, a normal issue is fine.
+  ships the old version. The nightly scan finds it. Images of the two
+  newest Qiskit minors are rebuilt the next night; older minors at
+  their monthly rebuild. If you need one sooner, a normal issue is fine.
 - **The vulnerability is in Qiskit or another package itself.** Report
   it to that project. If it affects our images, tell us too.
 - **It concerns mybinder.org.** Report it to the
@@ -28,7 +29,7 @@ You don't need to report privately when:
 
 ## What we cover
 
-- The images `ghcr.io/qubins/images:*`, and how they are built and
+- The images `ghcr.io/qubins-org/images:*`, and how they are built and
   published (this repository's Dockerfile, requirements and workflows).
 - The site [qubins.org](https://qubins.org/), including the `/launch/`
   redirector.
@@ -37,15 +38,19 @@ You don't need to report privately when:
 
 | Tags | Patched? |
 |---|---|
-| Every `<minor>-<flavor>` listed in [versions.json](https://qubins.org/versions.json), and `latest-*` | Yes. Rebuilt every night. |
+| `<minor>-<flavor>` of the two newest minors in [versions.json](https://qubins.org/versions.json), and `latest-*` | Yes. Scanned every night, rebuilt when a fix or a package update is available, and at least every 30 days. |
+| `<minor>-<flavor>` of the older minors in [versions.json](https://qubins.org/versions.json) | Yes, monthly. Scanned every night, rebuilt every 30 days, or sooner on request. |
 | Monthly snapshots, `<minor>-<flavor>-YYYYMMDD` | No. A snapshot is frozen on purpose. Move to the next snapshot for fixes. |
 | Retired minors (1.4 and older) | No. Not rebuilt, not patched. |
 
 ## How fixes reach the images
 
-- **Nightly rebuild.** Every supported tag is rebuilt from scratch each
-  day, with the base image pulled again, so fixes in Ubuntu, Python or
-  any pip package flow in without anyone touching the repo.
+- **Nightly scan, rebuild when needed.** Every supported tag is
+  scanned each night. A rebuild starts from scratch with the base image
+  pulled again, so fixes in Ubuntu, Python or any pip package flow in
+  without anyone touching the repo. The two newest minors are rebuilt
+  when the scan finds a fixable finding or a newer package, older
+  minors every 30 days.
 - **Trivy gate.** Every image is scanned before it is published. Any
   HIGH or CRITICAL finding that has a fix available blocks that image.
   The previous image stays in place: we never publish over a finding

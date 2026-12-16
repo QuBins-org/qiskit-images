@@ -214,7 +214,7 @@
       tr.appendChild(binderCell);
 
       // Tag-only docker cell: the section intro shows the
-      // `docker run … ghcr.io/qubins/images:<tag>` template once,
+      // `docker run … ghcr.io/qubins-org/images:<tag>` template once,
       // so each row only needs the per-image tag string (e.g.
       // `2.4-small`) plus a one-click "copy the full command" button.
       const dockerCell = document.createElement("td");

@@ -38,7 +38,7 @@
       "isAccessibleForFree": true,
       "keywords": "Qiskit, quantum computing, Binder, mybinder, Docker, container image, Jupyter notebook",
       "sameAs": [
-        "https://github.com/QuBins/qiskit-images",
+        "https://github.com/QuBins-org/qiskit-images",
         "https://qisk.it/e"
       ]
     },
@@ -46,7 +46,7 @@
       "@type": "SoftwareSourceCode",
       "@id": "https://qubins.org/#source",
       "name": "QuBins (qiskit-images)",
-      "codeRepository": "https://github.com/QuBins/qiskit-images",
+      "codeRepository": "https://github.com/QuBins-org/qiskit-images",
       "programmingLanguage": "Dockerfile",
       "about": { "@id": "https://qubins.org/#app" }
     }
@@ -77,9 +77,9 @@
     <a href="#trust" title="Build provenance attestations attached to every published manifest">SLSA-attested</a>
   </p>
   <p class="badges">
-    <a href="https://github.com/QuBins/qiskit-images/actions/workflows/build-matrix.yml"><img src="https://github.com/QuBins/qiskit-images/actions/workflows/build-matrix.yml/badge.svg" alt="Build matrix status" width="138" height="20"></a>
+    <a href="https://github.com/QuBins-org/qiskit-images/actions/workflows/build-matrix.yml"><img src="https://github.com/QuBins-org/qiskit-images/actions/workflows/build-matrix.yml/badge.svg" alt="Build matrix status" width="138" height="20"></a>
     <a href="https://qisk.it/e"><img src="https://qisk.it/e-6c640264" alt="Qiskit Ecosystem member" width="193" height="20"></a>
-    <a href="https://github.com/QuBins/qiskit-images">GitHub repo</a>
+    <a href="https://github.com/QuBins-org/qiskit-images">GitHub repo</a>
   </p>
 </header>
 
@@ -144,7 +144,7 @@
     <div class="qs-docker">
       <p class="qs-docker-label">Or run locally with Docker:</p>
       <p class="qs-line">
-        <code id="qs-docker">docker run --rm -p 8888:8888 -v "$PWD:/home/jovyan/work" ghcr.io/qubins/images:latest-small</code>
+        <code id="qs-docker">docker run --rm -p 8888:8888 -v "$PWD:/home/jovyan/work" ghcr.io/qubins-org/images:latest-small</code>
         <button class="button secondary" id="qs-docker-copy" type="button">Copy</button>
       </p>
       <p class="hint">
@@ -180,9 +180,9 @@
       minor (now <code>2.5-xl</code>) are kept warm on mybinder, so readers
       start fastest. Other tags launch too, just slower the first time on
       each server. For a frozen environment (a course, a release), use a
-      monthly snapshot such as <code>2.5-xl-20261008</code>; it is never
+      monthly snapshot such as <code>2.5-xl-YYYYMMDD</code>; it is never
       changed and kept for 12 months.
-      <a href="https://github.com/QuBins/qiskit-images#which-tag-should-i-link">More</a>
+      <a href="https://github.com/QuBins-org/qiskit-images#which-tag-should-i-link">More</a>
     </p>
     <p class="hint">
       Paste a GitHub repo URL (or a <code>/blob/</code> URL, or a raw
@@ -259,7 +259,7 @@
       Every image is Trivy-scanned daily (HIGH/CRITICAL
       gated), and cosign-signed via GitHub Actions OIDC. The Docker
       tag template for every row is:
-      <code>docker run --rm -p 8888:8888 -v "$PWD:/home/jovyan/work" ghcr.io/qubins/images:&lt;tag&gt;</code>
+      <code>docker run --rm -p 8888:8888 -v "$PWD:/home/jovyan/work" ghcr.io/qubins-org/images:&lt;tag&gt;</code>
     </p>
 
     <details id="catalog-flavors" class="catalog-flavors">
@@ -384,7 +384,7 @@
       Qiskit minors) are rebuilt within a day when an upstream CVE fix
       or a new package release is available, and at least every 30 days. Monthly images (older minors)
       are rebuilt once a month, or sooner on request
-      (<a href="https://github.com/QuBins/qiskit-images/issues">open an issue</a>). Dependabot watches the docker base,
+      (<a href="https://github.com/QuBins-org/qiskit-images/issues">open an issue</a>). Dependabot watches the docker base,
       GitHub Action versions, and the latest Qiskit minor's pip pins.
     </p>
     <h3 id="trust">Why trust these images</h3>
@@ -397,7 +397,7 @@
       <li><strong>Signed and traceable:</strong> each image is signed with
         cosign (keyless, via GitHub Actions) and carries a SLSA build-provenance
         attestation, so you can check it was built from this repository
-        (<a href="https://github.com/QuBins/qiskit-images#verifying-images">how to verify</a>).</li>
+        (<a href="https://github.com/QuBins-org/qiskit-images#verifying-images">how to verify</a>).</li>
       <li><strong>Multi-arch:</strong> linux/amd64 and linux/arm64 (Apple
         Silicon, Raspberry Pi&nbsp;5, Graviton).</li>
     </ul>
@@ -407,7 +407,7 @@
       as a container (&ldquo;bin&rdquo;).
     </p>
     <p>
-      More in the <a href="https://github.com/QuBins/qiskit-images#readme">repository README</a>.
+      More in the <a href="https://github.com/QuBins-org/qiskit-images#readme">repository README</a>.
     </p>
   </section>
 
@@ -418,7 +418,7 @@
     QuBins is an independent open-source project (Apache-2.0). It
     packages the open-source Qiskit distributions for convenient
     consumption. The images are hosted free on
-    <a href="https://github.com/QuBins/qiskit-images/pkgs/container/images">GitHub Container Registry</a>;
+    <a href="https://github.com/QuBins-org/qiskit-images/pkgs/container/images">GitHub Container Registry</a>;
     in-browser launches use the free public
     <a href="https://mybinder.org">mybinder.org</a> service. No
     account or sign-up is required to use anything here.
