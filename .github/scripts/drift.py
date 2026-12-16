@@ -1,0 +1,146 @@
+#!/usr/bin/env python3
+"""Would a rebuild today install newer packages than a published image has?
+
+Runs inside the pinned base image (the Dockerfile's FROM), where a real
+build resolves its requirements, so the answer matches what a rebuild
+would do:
+
+  1. pip resolves versions/<v>/requirements.txt as a dry run, the same
+     way the Dockerfile's first pip step does.
+  2. Each package in that resolution is compared with the version the
+     published image has, from the image's Trivy report (--list-all-pkgs).
+  3. A package the rebuild would install at a newer version, or that the
+     image lacks, is drift.
+
+Drift means a rebuild brings something new (e.g. a Qiskit patch release);
+no drift means it would reproduce the image, so it can be skipped.
+
+Two kinds of requirement lines are left out, both pinned elsewhere and
+unable to drift: packages docker/build-wheels.txt builds from source
+(the dry run has no wheels stage), and VCS requirements pinned to a commit
+(the base image has no git).
+
+Usage (in the base image):
+  drift.py --repo /repo --version 2.6-xl --trivy /scan.json
+Exit status: 0 no drift, 3 drift (printed one per line), 1 no answer.
+"""
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+try:
+    from packaging.version import InvalidVersion, Version
+except ImportError:  # pip always vendors it
+    from pip._vendor.packaging.version import InvalidVersion, Version
+
+
+def norm(name):
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def is_newer(new, old):
+    try:
+        return Version(new) > Version(old)
+    except InvalidVersion:
+        return new != old
+
+
+def installed_from_trivy(report):
+    """{normalized name: version} of the Python packages in a Trivy report."""
+    out = {}
+    for result in report.get("Results") or []:
+        if result.get("Type") != "python-pkg":
+            continue
+        for pkg in result.get("Packages") or []:
+            out[norm(pkg["Name"])] = pkg["Version"]
+    return out
+
+
+def resolved_from_pip(report):
+    """{normalized name: version} of what a pip --report would install."""
+    return {norm(i["metadata"]["name"]): i["metadata"]["version"] for i in report.get("install", [])}
+
+
+def drift(resolved, installed):
+    """Sorted lines describing what a rebuild would change."""
+    lines = []
+    for name, new in sorted(resolved.items()):
+        old = installed.get(name)
+        if old is None:
+            lines.append(f"{name}: not in the image -> {new}")
+        elif is_newer(new, old):
+            lines.append(f"{name}: {old} -> {new}")
+    return lines
+
+
+def source_built(build_wheels):
+    """Names docker/build-wheels.txt builds on every arch (no marker)."""
+    names = []
+    with open(build_wheels) as fh:
+        for line in fh:
+            line = line.strip()
+            if line and not line.startswith("#") and "platform_machine" not in line:
+                names.append(norm(re.split(r"[=<>~;\[ ]", line, maxsplit=1)[0]))
+    return names
+
+
+def strip_requirements(versions_dir, skip):
+    """A copy of versions/ without the lines the dry run cannot handle."""
+    tree = tempfile.mkdtemp(prefix="drift-")
+    dest = os.path.join(tree, "versions")
+    shutil.copytree(versions_dir, dest)
+    for root, _, files in os.walk(dest):
+        for f in files:
+            if not f.endswith(".txt"):
+                continue
+            path = os.path.join(root, f)
+            with open(path) as fh:
+                lines = fh.readlines()
+            keep = []
+            for line in lines:
+                bare = line.strip()
+                name = norm(re.split(r"[=<>~;\[ @]", bare, maxsplit=1)[0]) if bare else ""
+                if "@ git+" in bare or (name and name in skip):
+                    continue
+                keep.append(line)
+            with open(path, "w") as fh:
+                fh.writelines(keep)
+    return dest
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--repo", required=True)
+    ap.add_argument("--version", required=True)
+    ap.add_argument("--trivy", required=True)
+    a = ap.parse_args()
+    with open(a.trivy) as fh:
+        installed = installed_from_trivy(json.load(fh))
+    if not installed:
+        print("no Python packages in the Trivy report (was it run with --list-all-pkgs?)")
+        return 1
+    dest = strip_requirements(
+        os.path.join(a.repo, "versions"),
+        set(source_built(os.path.join(a.repo, "docker/build-wheels.txt"))),
+    )
+    p = subprocess.run(
+        [sys.executable, "-m", "pip", "install", "--dry-run", "--quiet", "--no-cache-dir",
+         "--report", "-", "-r", os.path.join(dest, a.version, "requirements.txt")],
+        capture_output=True, text=True,
+    )
+    shutil.rmtree(os.path.dirname(dest), ignore_errors=True)
+    if p.returncode != 0:
+        print(f"pip could not resolve: {p.stderr.strip().splitlines()[-1:] or ['?']}")
+        return 1
+    lines = drift(resolved_from_pip(json.loads(p.stdout)), installed)
+    print("\n".join(lines))
+    return 3 if lines else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

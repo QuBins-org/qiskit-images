@@ -77,9 +77,14 @@ jobs:
   #     apt/pip packages, and its own scan gates the publish as before),
   #   - could not be scanned (missing tag, registry or DB trouble),
   #   - was built from a revision whose image inputs (image-inputs.py)
-  #     changed since, e.g. after a Dockerfile change on main, or
-  #   - is more than 7 days old. That rebuild absorbs dependency drift
-  #     without findings, such as a new Qiskit patch.
+  #     changed since, e.g. after a Dockerfile change on main,
+  #   - would get newer packages from a rebuild today (drift.py: pip
+  #     resolves the requirements in the base image and compares with
+  #     the image's package list), e.g. a Qiskit patch release, or
+  #   - is more than 30 days old, a backstop that also shows early when
+  #     something outside the repo broke the build.
+  # Without any of these a rebuild would reproduce the image, so it is
+  # skipped.
   #
   # Monthly images (all older minors) are rebuilt once they are 30 days
   # old or could not be scanned, and the next night after a merged change
@@ -146,8 +151,15 @@ jobs:
           fi
           mapfile -t minors < <(printf '%s\n' "${all[@]}" | sed -E 's/-.*//' | awk '!seen[$0]++')
           current=" ${minors[*]:0:2} "
-          echo "Current minors (weekly): ${current}; all others monthly."
+          echo "Current minors: ${current}; all others monthly."
           MONTHLY_PER_NIGHT=2
+          MAX_DAYS=30
+          # The base image a build resolves in (the Dockerfile's last FROM).
+          base="$(sed -nE 's/^FROM (quay\.io\/jupyter\/base-notebook[^ ]*)$/\1/p' Dockerfile | tail -n1)"
+          if [ -z "${base}" ] || ! docker pull --quiet "${base}" >/dev/null; then
+            echo "::warning::Could not pull the base image (${base:-not found}); no drift check tonight."
+            base=""
+          fi
           now="$(date -u +%s)"
           declare -A decision=()
           monthly_due=()
@@ -158,14 +170,10 @@ jobs:
             echo "|---|---|"
           } >> "${GITHUB_STEP_SUMMARY}"
           for v in "${all[@]}"; do
-            if [[ "${current}" == *" ${v%%-*} "* ]]; then
-              tier=current; max_days=7
-            else
-              tier=monthly; max_days=30
-            fi
+            if [[ "${current}" == *" ${v%%-*} "* ]]; then tier=current; else tier=monthly; fi
             mapfile -t inputs < <(python3 .github/scripts/image-inputs.py "${v}")
             reasons=()   # trigger a rebuild
-            notes=()     # monthly tier: reported, wait for the monthly rebuild
+            notes=()     # reported only
             oldest_h=0   # age of the older arch; unknown sorts as oldest
             now_monthly=0
             # Inputs specific to this version, not the shared ones.
@@ -178,8 +186,9 @@ jobs:
               report="${RUNNER_TEMP}/scan-${v}-${arch}.json"
               rc=0
               echo "::group::scan ${ref}"
+              # The package list feeds the drift check.
               .github/scripts/trivy-scan.sh "${ref}" \
-                --image-src remote --platform "linux/${arch}" \
+                --image-src remote --platform "linux/${arch}" --list-all-pkgs \
                 --format json --output "${report}" || rc=$?
               echo "::endgroup::"
               case "${rc}" in
@@ -212,9 +221,9 @@ jobs:
                 age_h=$(( (now - built) / 3600 ))
                 [ "${age_h}" -gt "${oldest_h}" ] && oldest_h="${age_h}"
                 # 12 h of slack, so an image built at 04:20 is due on the
-                # seventh night, not the eighth.
-                if [ "${age_h}" -ge $(( max_days * 24 - 12 )) ]; then
-                  reasons+=("${arch}: built ${age_h} h ago, interval ${max_days} days")
+                # 30th night, not the 31st.
+                if [ "${age_h}" -ge $(( MAX_DAYS * 24 - 12 )) ]; then
+                  reasons+=("${arch}: built ${age_h} h ago, interval ${MAX_DAYS} days")
                 fi
               fi
               stale=""
@@ -236,10 +245,32 @@ jobs:
                 fi
               fi
             done
+            # Only worth asking when nothing else triggers a rebuild. The
+            # resolution is amd64's (the runner's arch); both arches share
+            # one requirements set.
+            amd64_report="${RUNNER_TEMP}/scan-${v}-amd64.json"
+            if [ "${tier}" = current ] && [ "${#reasons[@]}" -eq 0 ] \
+               && [ -n "${base}" ] && [ -s "${amd64_report}" ]; then
+              drc=0
+              out="$(docker run --rm -v "${PWD}:/repo:ro" -v "${amd64_report}:/scan.json:ro" \
+                     "${base}" python /repo/.github/scripts/drift.py \
+                     --repo /repo --version "${v}" --trivy /scan.json)" || drc=$?
+              case "${drc}" in
+                0) ;;
+                3)
+                  echo "${v} drift:"; echo "${out}"
+                  n="$(echo "${out}" | grep -c .)"
+                  first="$(echo "${out}" | head -n 3 | paste -sd ',' - | sed 's/,/, /g')"
+                  if [ "${n}" -gt 3 ]; then first="${first}, ..."; fi
+                  reasons+=("newer packages (${n}): ${first}")
+                  ;;
+                *) notes+=("drift check gave no answer: ${out}") ;;
+              esac
+            fi
             joined="$(printf '%s; ' "${reasons[@]}" "${notes[@]}")"
             joined="${joined%; }"
             if [ "${#reasons[@]}" -eq 0 ]; then
-              decision[$v]="keep${joined:+ (until the monthly rebuild: ${joined})}"
+              decision[$v]="keep${joined:+ (noted: ${joined})}"
             elif [ "${tier}" = current ] || [ "${now_monthly}" -eq 1 ]; then
               decision[$v]="rebuild: ${joined}"
             else

@@ -23,8 +23,9 @@ rebuilt as soon as a security fix is available.
 - **Scanned daily** — a cron at 04:00 UTC scans every published image
   and rebuilds current images with a fixable HIGH/CRITICAL
   vulnerability, so upstream fixes arrive within a day, even when no
-  commit lands. Current images are also rebuilt at least weekly,
-  monthly images once a month (see [Rebuild tiers](#rebuild-tiers)).
+  commit lands. Current images are also rebuilt the night after a new
+  release of a package they contain (e.g. a Qiskit patch), monthly
+  images once a month (see [Rebuild tiers](#rebuild-tiers)).
 - **Rebuilt on request** — need a monthly image sooner? Open an issue
   naming the tag.
 - **Multi-arch** — `linux/amd64` and `linux/arm64` (Apple Silicon,
@@ -87,7 +88,8 @@ notebooks from the Qiskit documentation site should run unmodified.
 
 - **Current images** — the two newest Qiskit minors (now `2.6-*` and
   `2.5-*`). Scanned nightly, rebuilt within a day of a fixable
-  HIGH/CRITICAL vulnerability, and at least weekly.
+  HIGH/CRITICAL vulnerability or of a new release of a package they
+  contain, and at least every 30 days.
 - **Monthly images** — all older minors. Scanned nightly, but rebuilt
   only once a month, so a fix can take up to a month to arrive. If you
   need one sooner, open an issue naming the tag and we rebuild it.
@@ -456,8 +458,10 @@ machine that already has the image takes seconds; otherwise pulling it
 
 - A daily cron scans every published image on `main`. A current image
   (two newest minors) is rebuilt when it has a fixable HIGH/CRITICAL
-  vulnerability, when its inputs changed since it was built, or after
-  7 days. A monthly image is rebuilt after 30 days, at most two per
+  vulnerability, when its inputs changed since it was built, when a
+  rebuild would install newer packages (pip resolves its requirements
+  in the base image and compares with the image's package list), or
+  after 30 days. A monthly image is rebuilt after 30 days, at most two per
   night, so the monthly rebuilds spread over the month. Builds run two
   versions at a time, and publishing runs never overlap.
 - A merge to `main` builds nothing by itself. The next nightly run
