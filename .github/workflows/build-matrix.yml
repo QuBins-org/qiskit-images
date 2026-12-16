@@ -1,28 +1,17 @@
 name: Build matrix
 
 on:
-  push:
-    branches: [main, 'claude/**']
-    paths:
-      - 'Dockerfile'
-      - 'versions/**'
-      # Image-baked assets (e.g. the rise-flavor autolaunch watchdog) the
-      # Dockerfile COPYs in; a change here must rebuild the images.
-      - 'docker/**'
-      - '.github/workflows/build-matrix.yml'
-      # .trivyignore.yaml changes the scan verdict for every image (it gates
-      # publish), so editing it must re-run the matrix — a new
-      # suppression needs to be proven against a real build, and a
-      # removed one must re-block. The same goes for the scan script,
-      # and image-inputs.py decides each image's layer epoch.
-      - '.trivyignore.yaml'
-      - '.github/scripts/trivy-scan.sh'
-      - '.github/scripts/image-inputs.py'
-  # PRs from any branch (Dependabot's `dependabot/...` branches don't
-  # match the push filter above, so without this they'd merge without
-  # ever exercising the build + Trivy gate).
+  # No push trigger: a merge to main builds nothing by itself. The
+  # nightly scan rebuilds what a merge changed (see scan-published), so
+  # several merges in a day cost one build, not one each.
+  #
+  # PRs from any branch get the cheap `resolve` check. Image builds on a
+  # PR happen only with the `build` label (adding it starts them).
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, labeled]
+    # Everything an image is built from, plus the gate that decides
+    # whether it publishes.
     paths:
       - 'Dockerfile'
       - 'versions/**'
@@ -54,20 +43,17 @@ permissions:
   id-token: write     # cosign keyless signing via OIDC
   actions: read       # manifest job reads this run's per-arch build outcomes
 
-# One run at a time per PR, and per push branch other than main: a new
-# push cancels the run of the one before it, which the new run supersedes
-# (the planner diffs a PR against its base, and a branch push against
-# main, so nothing the cancelled run would have built is skipped).
+# One run at a time per PR: a new push cancels the run of the one before
+# it, which the new run supersedes (the planner diffs against the PR's
+# base, so nothing the cancelled run would have built is skipped).
 #
-# Runs on main, nightlies and dispatches share one group and are never
-# cancelled once started, so publishing runs never overlap. GitHub keeps
-# at most one more waiting and drops an older waiting run for a newer
-# one; whatever a dropped run would have built, the nightly scan picks up
-# (current images by their changed inputs, monthly ones at their monthly
-# rebuild).
+# Nightlies and dispatches share one group and are never cancelled once
+# started, so publishing runs never overlap. GitHub keeps at most one
+# more waiting and drops an older waiting run for a newer one; whatever
+# a dropped run would have built, the nightly scan picks up.
 concurrency:
-  group: build-matrix-${{ (github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number)) || (github.event_name == 'push' && github.ref != 'refs/heads/main' && github.ref) || 'publish' }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref != 'refs/heads/main') }}
+  group: build-matrix-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || 'publish' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   IMAGE: images
@@ -96,9 +82,11 @@ jobs:
   #     without findings, such as a new Qiskit patch.
   #
   # Monthly images (all older minors) are rebuilt once they are 30 days
-  # old or could not be scanned. Findings and changed inputs are listed
-  # in the summary but wait for that rebuild; dispatching the workflow
-  # with a version name rebuilds one sooner on request. At most
+  # old or could not be scanned, and the next night after a merged change
+  # to their own requirements. Findings and shared changes (Dockerfile,
+  # docker/, _xl-base.txt) are listed in the summary but wait for the
+  # monthly rebuild; dispatching the workflow with a version name
+  # rebuilds one sooner on request. At most
   # MONTHLY_PER_NIGHT of them (the oldest first) are rebuilt per night,
   # so the monthly rebuilds spread over the month instead of landing in
   # one large run.
@@ -179,6 +167,12 @@ jobs:
             reasons=()   # trigger a rebuild
             notes=()     # monthly tier: reported, wait for the monthly rebuild
             oldest_h=0   # age of the older arch; unknown sorts as oldest
+            now_monthly=0
+            # Inputs specific to this version, not the shared ones.
+            own=()
+            for f in "${inputs[@]}"; do
+              case "${f}" in Dockerfile|docker|versions/_xl-base.txt) ;; *) own+=("${f}") ;; esac
+            done
             for arch in amd64 arm64; do
               ref="${REPO}:${v}-${arch}"
               report="${RUNNER_TEMP}/scan-${v}-${arch}.json"
@@ -230,14 +224,23 @@ jobs:
                 stale="${arch}: inputs changed since ${rev:0:7}"
               fi
               if [ -n "${stale}" ]; then
-                if [ "${tier}" = current ]; then reasons+=("${stale}"); else notes+=("${stale}"); fi
+                if [ "${tier}" = current ]; then
+                  reasons+=("${stale}")
+                elif ! git diff --quiet "${rev}" HEAD -- "${own[@]}"; then
+                  # A merged change to this version's own requirements
+                  # was made for it, so build it now, outside the cap.
+                  reasons+=("${arch}: its requirements changed since ${rev:0:7}")
+                  now_monthly=1
+                else
+                  notes+=("${stale}")
+                fi
               fi
             done
             joined="$(printf '%s; ' "${reasons[@]}" "${notes[@]}")"
             joined="${joined%; }"
             if [ "${#reasons[@]}" -eq 0 ]; then
               decision[$v]="keep${joined:+ (until the monthly rebuild: ${joined})}"
-            elif [ "${tier}" = current ]; then
+            elif [ "${tier}" = current ] || [ "${now_monthly}" -eq 1 ]; then
               decision[$v]="rebuild: ${joined}"
             else
               monthly_due+=("${oldest_h} ${v}")
@@ -269,17 +272,16 @@ jobs:
   # to. Rules:
   #   - schedule (cron): the versions scan-published picked, or the
   #     current images if that job did not finish.
-  #   - push to main touching a universal input (Dockerfile, this
-  #     workflow, .trivyignore.yaml, the scan or inputs script): the
-  #     current images plus any versions/<v> the change touches. The
-  #     monthly images take the change at their monthly rebuild (see
-  #     scan-published), or sooner by dispatch.
-  #   - PR or feature-branch push touching a universal input: the canary
-  #     set below, plus any versions/<v> the change touches. The full
-  #     matrix runs once, on main after the merge. For a full run before
-  #     merging, dispatch this workflow on the branch (versions "all").
-  #   - push/PR touching only versions/<v>/**: just the affected <v>s.
+  #   - PR without the `build` label: nothing (the resolve job checks
+  #     the touched requirements instead). Output `touched` still lists
+  #     the versions the PR touches, for that job.
+  #   - PR with the `build` label touching a universal input (Dockerfile,
+  #     this workflow, .trivyignore.yaml, the scan or inputs script): the
+  #     canary set below, plus any versions/<v> the change touches.
+  #   - PR with the `build` label touching only versions/<v>/**: just the
+  #     affected <v>s.
   #   - workflow_dispatch: honor the `versions` input (default "all").
+  #     Dispatching on a branch builds without publishing.
   #   - any other event (shouldn't happen): full matrix as a safe fallback.
   # Output is a JSON array consumed by build.strategy.matrix.version
   # via fromJSON. An empty array skips the build and manifest jobs.
@@ -287,11 +289,13 @@ jobs:
     name: plan
     needs: scan-published
     # scan-published runs on schedule only; skipped elsewhere, so don't
-    # inherit its result. On schedule a failed scan falls back to full.
-    if: ${{ !cancelled() }}
+    # inherit its result. Adding any label but `build` to a PR changes
+    # nothing, so that event skips the whole run.
+    if: ${{ !cancelled() && (github.event.action != 'labeled' || github.event.label.name == 'build') }}
     runs-on: ubuntu-latest
     outputs:
       versions: ${{ steps.plan.outputs.versions }}
+      touched: ${{ steps.plan.outputs.touched }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -303,11 +307,10 @@ jobs:
         id: plan
         env:
           EVENT_NAME:    ${{ github.event_name }}
-          REF:           ${{ github.ref }}
           SCAN_RESULT:   ${{ needs.scan-published.result }}
           SCAN_REBUILD:  ${{ needs.scan-published.outputs.rebuild }}
           DISPATCH_ARG:  ${{ inputs.versions }}
-          BEFORE_SHA:    ${{ github.event.before }}
+          BUILD_LABEL:   ${{ contains(github.event.pull_request.labels.*.name, 'build') }}
           PR_BASE_SHA:   ${{ github.event.pull_request.base.sha }}
           HEAD_SHA:      ${{ github.sha }}
         # Canonical list of build targets. Keep this in sync with the
@@ -390,24 +393,11 @@ jobs:
                 versions_json=$(to_json_array "${selected[@]}")
               fi
               ;;
-            push|pull_request)
-              # Compute the base SHA to diff against.
-              # A PR diffs against its base. A feature-branch push diffs
-              # against main, so a push whose run cancelled the previous
-              # one's (see concurrency) still covers that one's changes.
-              main_push=0
-              if [ "${EVENT_NAME}" = "pull_request" ]; then
-                base="${PR_BASE_SHA}"
-              elif [ "${REF}" = "refs/heads/main" ]; then
-                main_push=1
-                base="${BEFORE_SHA}"
-              else
-                base="$(git merge-base origin/main "${HEAD_SHA}" 2>/dev/null || echo "${BEFORE_SHA}")"
-              fi
-              # First push to a branch has BEFORE_SHA = 000...0 — there
-              # is no "previous" state to diff. Build everything.
-              if [ -z "${base}" ] || [ "${base}" = "0000000000000000000000000000000000000000" ]; then
-                versions_json=$(full "no base SHA available")
+            pull_request)
+              base="${PR_BASE_SHA}"
+              if [ -z "${base}" ]; then
+                echo "No PR base SHA; building nothing." >&2
+                versions_json='[]'
               else
                 # Make sure we have the base locally.
                 git fetch --no-tags --prune --depth=1 origin "${base}" 2>/dev/null || true
@@ -481,54 +471,107 @@ jobs:
                     fi
                   fi
                 done
-                if [ "${universal}" -eq 1 ]; then
-                  # On main the current images, elsewhere the canary
-                  # set, plus whatever the change touched, in ALL
-                  # order, de-duplicated.
-                  if [ "${main_push}" -eq 1 ]; then
-                    extra=("${CURRENT[@]}")
-                  else
-                    extra=("${CANARY[@]}")
-                  fi
-                  wanted=("${selected[@]}")
-                  for c in "${extra[@]}"; do
-                    found=0
-                    for v in "${ALL[@]}"; do [ "${v}" = "${c}" ] && found=1 && break; done
-                    if [ "${found}" -eq 0 ]; then
-                      echo "::warning::Canary target ${c} is not in ALL; skipping it. Update CANARY."
-                      continue
-                    fi
-                    wanted+=("${c}")
-                  done
-                  selected=()
-                  for v in "${ALL[@]}"; do
-                    for w in "${wanted[@]}"; do
-                      [ "${v}" = "${w}" ] && { selected+=("${v}"); break; }
-                    done
-                  done
-                  echo "Universal input changed: $([ "${main_push}" -eq 1 ] && echo current images || echo canary set) plus touched versions."
-                fi
-                if [ "${#selected[@]}" -eq 0 ]; then
-                  # No version-affecting changes at all. The path
-                  # filter on the trigger should have prevented this
-                  # event from firing the workflow, but if we get
-                  # here anyway (e.g. force-push reshapes history),
-                  # build nothing rather than wasting runners.
-                  echo "No version directories touched; building nothing."
+                touched_json=$(to_json_array "${selected[@]}" | jq -c 'map(select(. != ""))')
+                if [ "${BUILD_LABEL}" != "true" ]; then
+                  echo "No 'build' label: no image builds; the resolve job checks ${touched_json}."
                   versions_json='[]'
                 else
-                  echo "Versions to rebuild: ${selected[*]}"
-                  versions_json=$(to_json_array "${selected[@]}")
+                  if [ "${universal}" -eq 1 ]; then
+                    # Canary set plus whatever the change touched, in
+                    # ALL order, de-duplicated.
+                    wanted=("${selected[@]}")
+                    for c in "${CANARY[@]}"; do
+                      found=0
+                      for v in "${ALL[@]}"; do [ "${v}" = "${c}" ] && found=1 && break; done
+                      if [ "${found}" -eq 0 ]; then
+                        echo "::warning::Canary target ${c} is not in ALL; skipping it. Update CANARY."
+                        continue
+                      fi
+                      wanted+=("${c}")
+                    done
+                    selected=()
+                    for v in "${ALL[@]}"; do
+                      for w in "${wanted[@]}"; do
+                        [ "${v}" = "${w}" ] && { selected+=("${v}"); break; }
+                      done
+                    done
+                    echo "Universal input changed: canary set plus touched versions."
+                  fi
+                  if [ "${#selected[@]}" -eq 0 ]; then
+                    echo "No version directories touched; building nothing."
+                    versions_json='[]'
+                  else
+                    echo "Versions to build: ${selected[*]}"
+                    versions_json=$(to_json_array "${selected[@]}")
+                  fi
                 fi
               fi
               ;;
             *)
-              versions_json=$(full "unrecognized event ${EVENT_NAME}")
+              echo "Unrecognized event ${EVENT_NAME}; building nothing." >&2
+              versions_json='[]'
               ;;
           esac
 
           echo "versions=${versions_json}" >> "$GITHUB_OUTPUT"
+          echo "touched=${touched_json:-[]}" >> "$GITHUB_OUTPUT"
           echo "Final matrix JSON: ${versions_json}"
+
+  # PRs only: does each touched version's requirements set still resolve?
+  # pip resolves it without installing (wheel metadata only), which takes
+  # minutes and no image build, and catches the usual PR failure, a pin
+  # that conflicts. It cannot catch what only a build shows (a Dockerfile
+  # change, a failing import); for that, add the `build` label. The
+  # nightly build after the merge still runs the full gate (pip check,
+  # Trivy, notebook) before anything is published.
+  #
+  # amd64 only. The packages docker/build-wheels.txt builds from source
+  # (mthree) are dropped here, as their pins are set in that file.
+  resolve:
+    name: resolve ${{ matrix.version }}
+    needs: plan
+    if: ${{ github.event_name == 'pull_request' && needs.plan.outputs.touched != '[]' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ${{ fromJSON(needs.plan.outputs.touched) }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - name: Resolve requirements (dry run)
+        env:
+          VERSION: ${{ matrix.version }}
+        run: |
+          set -euo pipefail
+          tree="${RUNNER_TEMP}/req"
+          cp -R versions "${tree}"
+          # Source-built packages without a platform marker (the amd64
+          # ones); the wheels stage provides them in the real build.
+          mapfile -t src < <(grep -vE '^\s*(#|$)' docker/build-wheels.txt | grep -v 'platform_machine' | sed -E 's/[=<>~; ].*//')
+          for name in "${src[@]}"; do
+            find "${tree}" -name requirements.txt -exec sed -i -E "/^${name}([=<>~ ;[]|$)/d" {} +
+          done
+          python -m pip install --quiet --upgrade pip
+          python -m pip install --dry-run --quiet --report "${RUNNER_TEMP}/report.json" \
+            -r "${tree}/${VERSION}/requirements.txt"
+          jq -r '.install[] | "\(.metadata.name)==\(.metadata.version)"' "${RUNNER_TEMP}/report.json" \
+            | sort -f > "${RUNNER_TEMP}/resolved.txt"
+          {
+            echo "### ${VERSION} resolves"
+            echo
+            echo "<details><summary>$(wc -l < "${RUNNER_TEMP}/resolved.txt") packages</summary>"
+            echo
+            echo '```'
+            cat "${RUNNER_TEMP}/resolved.txt"
+            echo '```'
+            echo "</details>"
+          } >> "${GITHUB_STEP_SUMMARY}"
 
   build:
     name: build ${{ matrix.version }} (${{ matrix.platform.arch }})

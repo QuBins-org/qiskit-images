@@ -460,16 +460,26 @@ machine that already has the image takes seconds; otherwise pulling it
   7 days. A monthly image is rebuilt after 30 days, at most two per
   night, so the monthly rebuilds spread over the month. Builds run two
   versions at a time, and publishing runs never overlap.
-- A change to the Dockerfile or the workflow rebuilds the current
-  images on `main`; monthly images take it at their next monthly
-  rebuild.
-- A PR that changes the Dockerfile, the workflow or the scan setup
-  builds a canary set (one small, xl, xxl and rise image); the full
-  matrix runs once, after the merge.
+- A merge to `main` builds nothing by itself. The next nightly run
+  rebuilds what it changed: the current images, plus a monthly image
+  whose own requirements changed. A shared change (Dockerfile,
+  `docker/`, `_xl-base.txt`) reaches monthly images at their next
+  monthly rebuild.
+- A PR gets a quick check that the requirements of every version it
+  touches still resolve, without building an image. Adding the `build`
+  label builds the touched versions on the PR (plus one small, xl, xxl
+  and rise image for a Dockerfile or workflow change). Nothing is
+  published before the nightly build has passed pip check, Trivy and
+  the notebook smoke test.
 - Dependabot watches three ecosystems: the docker base image, the GHA
   action versions, and the pip pins in the `LATEST_QISKIT` minor's
-  `requirements.txt` files. Each Dependabot PR runs through the same
-  Trivy + smoke gate.
+  `requirements.txt` files.
+- Qiskit pre-releases: each new rc or beta is installed over the
+  latest xl image as a test-only `X.Y-rc-xl` tag. The Qiskit
+  documentation notebooks that upstream CI runs without credentials
+  then run on it and on the base image; a notebook that passes on the
+  base and fails on the pre-release opens an issue here, as do Trivy
+  findings (report only).
 - A detector workflow polls PyPI for the latest Qiskit version. When
   a new minor ships, it opens a `bot/qiskit-<X.Y>` PR with the
   small + xl + xxl scaffolding (xxl mirrors the previous minor's xxl,

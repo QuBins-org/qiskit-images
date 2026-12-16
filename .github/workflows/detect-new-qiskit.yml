@@ -114,7 +114,10 @@ jobs:
           previous minor's addon pin set verbatim and may need pins
           relaxed for addons that don't yet support ${MINOR}."
           git push -u origin "$BRANCH"
+          # `build`: a new minor is worth a real build on its PR (build-matrix
+          # builds PR images only with that label).
           gh pr create \
+            --label build \
             --title "Add Qiskit ${MINOR}" \
             --body "Auto-scaffolded by \`.github/workflows/detect-new-qiskit.yml\` after qiskit \`${VERSION}\` appeared on PyPI.
 
