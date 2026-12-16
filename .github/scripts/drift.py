@@ -7,10 +7,16 @@ would do:
 
   1. pip resolves versions/<v>/requirements.txt as a dry run, the same
      way the Dockerfile's first pip step does.
-  2. Each package in that resolution is compared with the version the
-     published image has, from the image's Trivy report (--list-all-pkgs).
-  3. A package the rebuild would install at a newer version, or that the
-     image lacks, is drift.
+  2. Each package the requirements files name (following -r includes) is
+     compared with the version the published image has, from the image's
+     Trivy report (--list-all-pkgs).
+  3. A named package the rebuild would install at a newer version, or that
+     the image lacks, is drift.
+
+Indirect dependencies are left out on purpose: in a ~220-package image one
+of them has a new release almost every day, which would rebuild the
+current images nightly. They come along with the next rebuild anyway, and
+one that fixes a vulnerability triggers a rebuild through the scan.
 
 Drift means a rebuild brings something new (e.g. a Qiskit patch release);
 no drift means it would reproduce the image, so it can be skipped.
@@ -78,6 +84,19 @@ def drift(resolved, installed):
     return lines
 
 
+def declared(requirements):
+    """Normalized names a requirements file names, following -r includes."""
+    names = set()
+    with open(requirements) as fh:
+        for line in fh:
+            bare = line.split("#", 1)[0].strip()
+            if bare.startswith("-r "):
+                names |= declared(os.path.join(os.path.dirname(requirements), bare[3:].strip()))
+            elif bare and not bare.startswith("-"):
+                names.add(norm(re.split(r"[=<>~!;\[ @]", bare, maxsplit=1)[0]))
+    return names
+
+
 def source_built(build_wheels):
     """Names docker/build-wheels.txt builds on every arch (no marker)."""
     names = []
@@ -128,16 +147,19 @@ def main():
         os.path.join(a.repo, "versions"),
         set(source_built(os.path.join(a.repo, "docker/build-wheels.txt"))),
     )
+    requirements = os.path.join(dest, a.version, "requirements.txt")
+    named = declared(requirements)
     p = subprocess.run(
         [sys.executable, "-m", "pip", "install", "--dry-run", "--quiet", "--no-cache-dir",
-         "--report", "-", "-r", os.path.join(dest, a.version, "requirements.txt")],
+         "--report", "-", "-r", requirements],
         capture_output=True, text=True,
     )
     shutil.rmtree(os.path.dirname(dest), ignore_errors=True)
     if p.returncode != 0:
         print(f"pip could not resolve: {p.stderr.strip().splitlines()[-1:] or ['?']}")
         return 1
-    lines = drift(resolved_from_pip(json.loads(p.stdout)), installed)
+    resolved = {n: v for n, v in resolved_from_pip(json.loads(p.stdout)).items() if n in named}
+    lines = drift(resolved, installed)
     print("\n".join(lines))
     return 3 if lines else 0
 

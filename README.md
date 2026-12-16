@@ -459,9 +459,10 @@ machine that already has the image takes seconds; otherwise pulling it
 - A daily cron scans every published image on `main`. A current image
   (two newest minors) is rebuilt when it has a fixable HIGH/CRITICAL
   vulnerability, when its inputs changed since it was built, when a
-  rebuild would install newer packages (pip resolves its requirements
-  in the base image and compares with the image's package list), or
-  after 30 days. A monthly image is rebuilt after 30 days, at most two per
+  rebuild would install a newer version of a package its requirements
+  name (pip resolves them in the base image and compares with the
+  image's package list; indirect dependencies follow at the next
+  rebuild), or after 30 days. A monthly image is rebuilt after 30 days, at most two per
   night, so the monthly rebuilds spread over the month. Builds run two
   versions at a time, and publishing runs never overlap.
 - A merge to `main` builds nothing by itself. The next nightly run

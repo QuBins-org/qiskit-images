@@ -60,6 +60,19 @@ class DriftTest(unittest.TestCase):
             with open(os.path.join(dest, "_xl-base.txt")) as fh:
                 self.assertEqual(fh.read(), "scipy\n")
 
+    def test_declared_follows_includes(self):
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, "2.6-xl"))
+            with open(os.path.join(d, "2.6-xl", "requirements.txt"), "w") as fh:
+                fh.write("# qiskit-comment~=1.0\n-r ../_xl-base.txt\n\nqiskit[all]~=2.6.0\n"
+                         "qiskit-addon-aqc-tensor[aer]~=0.3.1; sys.platform != 'darwin'\n"
+                         "Category_Encoders~=2.11.2  # why\nnotebook>=7\n")
+            with open(os.path.join(d, "_xl-base.txt"), "w") as fh:
+                fh.write("scipy\n")
+            self.assertEqual(drift.declared(os.path.join(d, "2.6-xl", "requirements.txt")),
+                             {"qiskit", "qiskit-addon-aqc-tensor", "category-encoders",
+                              "notebook", "scipy"})
+
 
 if __name__ == "__main__":
     unittest.main()
