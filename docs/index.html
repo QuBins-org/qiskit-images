@@ -72,7 +72,7 @@
   <p class="trust-strip" aria-label="Why trust these images">
     <a href="#trust" title="cosign keyless OIDC">cosign-signed</a>
     <a href="#trust" title="Trivy HIGH/CRITICAL gated on every build">Trivy-scanned</a>
-    <a href="#trust" title="Daily cron at 04:00 UTC scans every image and rebuilds to absorb CVE fixes">daily-scanned</a>
+    <a href="#trust" title="Daily cron at 04:00 UTC scans every image; current images are rebuilt to absorb CVE fixes, older ones monthly">daily-scanned</a>
     <a href="#trust" title="linux/amd64 + linux/arm64 (Apple Silicon, Graviton)">multi-arch</a>
     <a href="#trust" title="Build provenance attestations attached to every published manifest">SLSA-attested</a>
   </p>
@@ -380,9 +380,11 @@
       the dependency-tree rebuild.
     </p>
     <p>
-      A daily cron scans every image and rebuilds the ones with an
-      upstream CVE fix to absorb; every image is also rebuilt at least
-      every one or two weeks. Dependabot watches the docker base,
+      A daily cron scans every image. Current images (the two newest
+      Qiskit minors) are rebuilt within a day when an upstream CVE fix
+      is available, and at least weekly. Monthly images (older minors)
+      are rebuilt once a month, or sooner on request
+      (<a href="https://github.com/QuBins/qiskit-images/issues">open an issue</a>). Dependabot watches the docker base,
       GitHub Action versions, and the latest Qiskit minor's pip pins.
     </p>
     <h3 id="trust">Why trust these images</h3>
@@ -390,7 +392,8 @@
       <li><strong>Scanned:</strong> every build is scanned with Trivy, and an
         image with a fixable HIGH or CRITICAL vulnerability is not published.</li>
       <li><strong>Scanned daily:</strong> security fixes in the base image and
-        packages arrive within a day.</li>
+        packages reach current images within a day, monthly images
+        within a month.</li>
       <li><strong>Signed and traceable:</strong> each image is signed with
         cosign (keyless, via GitHub Actions) and carries a SLSA build-provenance
         attestation, so you can check it was built from this repository

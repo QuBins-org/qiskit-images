@@ -21,10 +21,12 @@ rebuilt as soon as a security fix is available.
 - **Trivy-scanned** — HIGH/CRITICAL findings with available fixes
   block the build.
 - **Scanned daily** — a cron at 04:00 UTC scans every published image
-  and rebuilds the ones with a fixable HIGH/CRITICAL vulnerability, so
-  upstream fixes arrive within a day, even when no commit lands. Every
-  image is also rebuilt at least weekly (older minors every two weeks)
-  to pick up patch releases.
+  and rebuilds current images with a fixable HIGH/CRITICAL
+  vulnerability, so upstream fixes arrive within a day, even when no
+  commit lands. Current images are also rebuilt at least weekly,
+  monthly images once a month (see [Rebuild tiers](#rebuild-tiers)).
+- **Rebuilt on request** — need a monthly image sooner? Open an issue
+  naming the tag.
 - **Multi-arch** — `linux/amd64` and `linux/arm64` (Apple Silicon,
   Graviton). Both arches must build for a release to publish.
 - **SLSA provenance** — build attestations attached to every published
@@ -80,6 +82,15 @@ too; `2.1-xl-rise` stays for old links and retires once
 The xl flavor is based on the [Qiskit-documentation notebook
 tester](https://github.com/Qiskit/documentation/tree/main/scripts/nb-tester);
 notebooks from the Qiskit documentation site should run unmodified.
+
+### Rebuild tiers
+
+- **Current images** — the two newest Qiskit minors (now `2.6-*` and
+  `2.5-*`). Scanned nightly, rebuilt within a day of a fixable
+  HIGH/CRITICAL vulnerability, and at least weekly.
+- **Monthly images** — all older minors. Scanned nightly, but rebuilt
+  only once a month, so a fix can take up to a month to arrive. If you
+  need one sooner, open an issue naming the tag and we rebuild it.
 
 **Full catalog with badges and copyable docker tags:
 [qubins.org](https://qubins.org/#catalog).**
@@ -153,8 +164,7 @@ minutes longer while it is built. Even a warm image can take a minute
 or more on a server machine that hasn't pulled it yet.
 
 Older minors (`2.4-xl`, `2.3-xl`, ...) keep being scanned nightly and
-rebuilt when needed (the three newest minors at least weekly, older
-ones at least every two weeks), but
+are rebuilt monthly (see [Rebuild tiers](#rebuild-tiers)), but
 there is no fixed retirement schedule. When a minor is retired, it is
 announced in this README (see [Versions](#versions)); its tags stay
 pullable but are no longer rebuilt or patched, as happened with
@@ -444,12 +454,15 @@ machine that already has the image takes seconds; otherwise pulling it
 
 ### Staying current
 
-- A daily cron scans every published image on `main` and rebuilds a
-  version when it has a fixable HIGH/CRITICAL vulnerability, when its
-  inputs changed since it was built, or when it is due: every 7 days
-  for the three newest Qiskit minors, every 14 days for older ones.
-  Upstream CVE fixes flow into published images within a day even when
-  no one pushes a commit, without rebuilding all 36 images every night.
+- A daily cron scans every published image on `main`. A current image
+  (two newest minors) is rebuilt when it has a fixable HIGH/CRITICAL
+  vulnerability, when its inputs changed since it was built, or after
+  7 days. A monthly image is rebuilt after 30 days, at most two per
+  night, so the monthly rebuilds spread over the month. Builds run two
+  versions at a time, and publishing runs never overlap.
+- A change to the Dockerfile or the workflow rebuilds the current
+  images on `main`; monthly images take it at their next monthly
+  rebuild.
 - A PR that changes the Dockerfile, the workflow or the scan setup
   builds a canary set (one small, xl, xxl and rise image); the full
   matrix runs once, after the merge.
