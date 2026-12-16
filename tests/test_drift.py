@@ -52,7 +52,7 @@ class DriftTest(unittest.TestCase):
                 fh.write("scipy\nMthree==3.0.0\n")
             with open(os.path.join(d, "bw.txt"), "w") as fh:
                 fh.write("# c\nmthree==3.0.0\npymatching==2.4.0; platform_machine == \"aarch64\"\n")
-            skip = set(drift.source_built(os.path.join(d, "bw.txt")))
+            skip = drift.source_built(os.path.join(d, "bw.txt"))
             self.assertEqual(skip, {"mthree"})
             dest = drift.strip_requirements(os.path.join(d, "v"), skip)
             with open(os.path.join(dest, "2.6-xl", "requirements.txt")) as fh:

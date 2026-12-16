@@ -223,6 +223,8 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # The base stays in Docker: the canary shares all its layers but the
+      # last, so pulling it afterwards downloads only that layer.
       - name: Run the notebooks on the base and the canary
         run: |
           set -euo pipefail
@@ -232,7 +234,6 @@ jobs:
             echo "::group::${ref}"
             python3 .github/scripts/rc-regress.py run "${ref}" upstream-docs "${RUNNER_TEMP}/${which}.json"
             echo "::endgroup::"
-            if [ "${which}" = base ]; then docker rmi "${ref}" >/dev/null; fi
           done
 
       - name: Compare
@@ -245,23 +246,21 @@ jobs:
             --docs-sha "$(git -C upstream-docs rev-parse HEAD)" \
             | tee "${RUNNER_TEMP}/report.md" >> "${GITHUB_STEP_SUMMARY}"
 
-      # Report only: findings are listed, never block anything.
+      # Report only: findings are listed, never block anything. Scans the
+      # amd64 canary already in Docker instead of fetching it again.
       - name: Scan the canary (report only)
         id: scan
         run: |
           set -euo pipefail
           rc=0
           .github/scripts/trivy-scan.sh "${REPO}:${RC}-xl" \
-            --image-src remote --platform linux/amd64 \
             --format json --output "${RUNNER_TEMP}/trivy.json" || rc=$?
           {
             echo
             echo "### Trivy (report only)"
             case "${rc}" in
               0) echo "No fixable HIGH/CRITICAL findings." ;;
-              2) jq -r '.Results[]? | .Target as $t | .Vulnerabilities[]?
-                        | "- \(.Severity) \(.VulnerabilityID) \(.PkgName) \(.InstalledVersion) -> \(.FixedVersion) (\($t))"' \
-                   "${RUNNER_TEMP}/trivy.json" | sort -u ;;
+              2) jq -r -f .github/scripts/trivy-findings.jq "${RUNNER_TEMP}/trivy.json" | sort -u | sed 's/^/- /' ;;
               *) echo "No scan verdict (Trivy did not finish)." ;;
             esac
           } | tee -a "${RUNNER_TEMP}/report.md" >> "${GITHUB_STEP_SUMMARY}"

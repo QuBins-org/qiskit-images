@@ -29,6 +29,10 @@ unable to drift: packages docker/build-wheels.txt builds from source
 Usage (in the base image):
   drift.py --repo /repo --version 2.6-xl --trivy /scan.json
 Exit status: 0 no drift, 3 drift (printed one per line), 1 no answer.
+
+Without --trivy it only resolves and prints the resolution (name==version,
+one per line); the PR check in build-matrix.yml uses that, so both strip
+the requirements the same way. Exit status 0, or 1 if pip cannot resolve.
 """
 import argparse
 import json
@@ -47,6 +51,14 @@ except ImportError:  # pip always vendors it
 
 def norm(name):
     return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def req_name(line):
+    """Normalized project name of a requirement line, "" for none."""
+    bare = line.split("#", 1)[0].strip()
+    if not bare or bare.startswith("-"):
+        return ""
+    return norm(re.split(r"[=<>~!;\[ @]", bare, maxsplit=1)[0])
 
 
 def is_newer(new, old):
@@ -92,20 +104,15 @@ def declared(requirements):
             bare = line.split("#", 1)[0].strip()
             if bare.startswith("-r "):
                 names |= declared(os.path.join(os.path.dirname(requirements), bare[3:].strip()))
-            elif bare and not bare.startswith("-"):
-                names.add(norm(re.split(r"[=<>~!;\[ @]", bare, maxsplit=1)[0]))
+            elif req_name(bare):
+                names.add(req_name(bare))
     return names
 
 
 def source_built(build_wheels):
     """Names docker/build-wheels.txt builds on every arch (no marker)."""
-    names = []
     with open(build_wheels) as fh:
-        for line in fh:
-            line = line.strip()
-            if line and not line.startswith("#") and "platform_machine" not in line:
-                names.append(norm(re.split(r"[=<>~;\[ ]", line, maxsplit=1)[0]))
-    return names
+        return {req_name(line) for line in fh if "platform_machine" not in line} - {""}
 
 
 def strip_requirements(versions_dir, skip):
@@ -120,13 +127,8 @@ def strip_requirements(versions_dir, skip):
             path = os.path.join(root, f)
             with open(path) as fh:
                 lines = fh.readlines()
-            keep = []
-            for line in lines:
-                bare = line.strip()
-                name = norm(re.split(r"[=<>~;\[ @]", bare, maxsplit=1)[0]) if bare else ""
-                if "@ git+" in bare or (name and name in skip):
-                    continue
-                keep.append(line)
+            keep = [line for line in lines
+                    if "@ git+" not in line and req_name(line) not in skip]
             with open(path, "w") as fh:
                 fh.writelines(keep)
     return dest
@@ -136,30 +138,36 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--repo", required=True)
     ap.add_argument("--version", required=True)
-    ap.add_argument("--trivy", required=True)
+    ap.add_argument("--trivy", help="the image's Trivy report; without it, only resolve")
     a = ap.parse_args()
-    with open(a.trivy) as fh:
-        installed = installed_from_trivy(json.load(fh))
-    if not installed:
-        print("no Python packages in the Trivy report (was it run with --list-all-pkgs?)")
-        return 1
+    installed = None
+    if a.trivy:
+        with open(a.trivy) as fh:
+            installed = installed_from_trivy(json.load(fh))
+        if not installed:
+            print("no Python packages in the Trivy report (was it run with --list-all-pkgs?)")
+            return 1
     dest = strip_requirements(
         os.path.join(a.repo, "versions"),
-        set(source_built(os.path.join(a.repo, "docker/build-wheels.txt"))),
+        source_built(os.path.join(a.repo, "docker/build-wheels.txt")),
     )
     requirements = os.path.join(dest, a.version, "requirements.txt")
     named = declared(requirements)
     p = subprocess.run(
-        [sys.executable, "-m", "pip", "install", "--dry-run", "--quiet", "--no-cache-dir",
+        [sys.executable, "-m", "pip", "install", "--dry-run", "--quiet",
          "--report", "-", "-r", requirements],
         capture_output=True, text=True,
     )
     shutil.rmtree(os.path.dirname(dest), ignore_errors=True)
     if p.returncode != 0:
+        print(p.stderr.strip()[-4000:], file=sys.stderr)
         print(f"pip could not resolve: {p.stderr.strip().splitlines()[-1:] or ['?']}")
         return 1
-    resolved = {n: v for n, v in resolved_from_pip(json.loads(p.stdout)).items() if n in named}
-    lines = drift(resolved, installed)
+    resolved = resolved_from_pip(json.loads(p.stdout))
+    if installed is None:
+        print("\n".join(f"{n}=={v}" for n, v in sorted(resolved.items())))
+        return 0
+    lines = drift({n: v for n, v in resolved.items() if n in named}, installed)
     print("\n".join(lines))
     return 3 if lines else 0
 

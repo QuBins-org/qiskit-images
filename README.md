@@ -473,7 +473,8 @@ machine that already has the image takes seconds; otherwise pulling it
 - A PR gets a quick check that the requirements of every version it
   touches still resolve, without building an image. Adding the `build`
   label builds the touched versions on the PR (plus one small, xl, xxl
-  and rise image for a Dockerfile or workflow change). Nothing is
+  and rise image for a change to the Dockerfile, `docker/` or the
+  workflow). Nothing is
   published before the nightly build has passed pip check, Trivy and
   the notebook smoke test.
 - Dependabot watches three ecosystems: the docker base image, the GHA
