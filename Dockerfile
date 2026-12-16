@@ -83,9 +83,14 @@ USER root
 # remote code execution via hard link reuse during package download)
 # hits the base's 3.2.0, and the 26.04 security pocket carries the fix,
 # 3.2.1ubuntu0.1 (published 2026-11-04).
+#
+# glibc too (added 2026-12-16): CVE-2026-136270 (HIGH, privilege
+# escalation in AT_SECURE programs) hits the base's 2.43-2ubuntu2.4;
+# the security pocket carries the fix, 2.43-2ubuntu2.8.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends --only-upgrade \
       libssl3t64 openssl openssl-provider-legacy apt libapt-pkg7.0 \
+      libc6 libc-bin libc-gconv-modules-extra \
  && apt-get clean \
  && rm -rf /var/lib/apt/lists/* /var/log/apt /var/log/dpkg.log \
       /var/cache/ldconfig/aux-cache /var/lib/dpkg/*-old /var/cache/debconf/*-old \
@@ -188,6 +193,11 @@ RUN if [[ "${QISKIT_VERSION}" == *-xl || "${QISKIT_VERSION}" == *-xxl || "${QISK
 # bypass, fixed in 4.0.1) hits oauthlib 4.0.0 in every image, so it comes
 # from the base (jupyterhub's dependency). Drop it once the base ships
 # >= 4.0.1.
+#
+# soupsieve too (added 2026-12-16): CVE-2026-126190 and CVE-2026-126191
+# (HIGH, denial of service, fixed in 4.0.0 and 3.0.2) hit the base's
+# soupsieve 2.10 (beautifulsoup4's dependency, which allows any newer
+# version). Drop it once the base ships >= 4.0.0.
 #
 # qiskit-serverless pins certifi to an exact version (==2024.7.4 in
 # 0.27, ==2026.7.22 in 0.37, the latest), so the certifi floor breaks
@@ -304,6 +314,7 @@ RUN --mount=type=bind,source=versions,target=/tmp/versions \
       -r /tmp/versions/${QISKIT_VERSION}/requirements.txt \
  && pip_retry --upgrade 'msgpack>=1.2.3' 'urllib3>=2.8.0' 'setuptools>=78.1.1' 'aiohttp>=3.14.4' \
       'certifi>=2026.10.19' 'pip>=26.2.2' 'nbconvert>=7.17.2' 'brotli>=1.2.1' 'oauthlib>=4.0.1' \
+      'soupsieve>=4.0.0' \
  && { pip check > /tmp/pip-check.txt || true; } \
  && cat /tmp/pip-check.txt \
  && if [ ! -s /tmp/pip-check.txt ] || [ "$(grep -cvE '^(No broken requirements found\.|qiskit-serverless [^ ]+ has requirement certifi==.*)$' /tmp/pip-check.txt)" != 0 ]; then \
