@@ -21,7 +21,7 @@ Two sources:
 2. mybinder launch counts from the public events archive at
    https://archive.analytics.mybinder.org/. Each day has a
    `events-YYYY-MM-DD.jsonl` file. We pull the last 30 days and count
-   rows whose spec is `gh/qubins/qiskit-images/<branch>`. Before
+   rows whose spec is `gh/qubins-org/qiskit-images/<branch>`. Before
    counting we (a) collapse federation duplicates — mybinder logs one
    row per backend it touched for the same launch — and (b) strip our
    own twice-daily binder-warmup sweeps, so the headline number
@@ -127,7 +127,7 @@ OUT_PATH = REPO_ROOT / "docs" / "admin" / "stats.json"
 
 GH_ORG = "QuBins-org"
 GH_PACKAGE = "images"  # ghcr.io/qubins-org/images
-MYBINDER_REPO_SLUG = "qubins/qiskit-images"  # mybinder lowercases owner/repo
+MYBINDER_REPO_SLUG = "qubins-org/qiskit-images"  # mybinder lowercases owner/repo
 MYBINDER_WINDOW_DAYS = 30
 MYBINDER_ARCHIVE = "https://archive.analytics.mybinder.org/events-{date}.jsonl"
 

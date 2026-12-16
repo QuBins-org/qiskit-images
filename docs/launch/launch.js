@@ -35,7 +35,7 @@
 
 (() => {
   "use strict";
-  const REPO = "QuBins/qiskit-images";
+  const REPO = "QuBins-org/qiskit-images";
   const params = new URLSearchParams(location.search);
 
   // `image` lands in the path of the mybinder URL we navigate to.

@@ -2,8 +2,9 @@
 """Notebook regression check for a Qiskit pre-release canary image.
 
 Runs the Qiskit documentation notebooks that upstream's own CI executes
-without IBM credentials (groups "normal" and "local-sim" in
-scripts/config/notebook-testing.toml) in two images: the published xl image
+as they are, without IBM credentials or mocks (group "normal" in
+scripts/config/notebook-testing.toml; "local-sim" needs upstream's
+fake-provider patch, so it would fail on every image) in two images: the published xl image
 the canary was built on, and the canary itself. A notebook that passes on
 the base and fails on the canary is a regression; that is the signal worth a
 maintainer's look before the final release ships.
@@ -29,7 +30,7 @@ import tempfile
 import time
 import tomllib
 
-GROUPS = ("normal", "local-sim")
+GROUPS = ("normal",)
 CELL_TIMEOUT = 300      # seconds per cell, as upstream's "ci" strategy
 NOTEBOOK_TIMEOUT = 900  # seconds per notebook, a hung kernel included
 SLOWER_FACTOR = 2       # report a notebook that got this much slower...

@@ -89,7 +89,7 @@ from urllib.parse import urlsplit
 
 GH_ORG = "QuBins-org"
 GH_PACKAGE = "images"  # ghcr.io/qubins-org/images
-REGISTRY_REPO = "qubins/images"
+REGISTRY_REPO = "qubins-org/images"
 
 GH_API = "https://api.github.com"
 REGISTRY = "https://ghcr.io"

@@ -51,8 +51,12 @@ permissions:
 # started, so publishing runs never overlap. GitHub keeps at most one
 # more waiting and drops an older waiting run for a newer one; whatever
 # a dropped run would have built, the nightly scan picks up.
+#
+# Adding any other label (Dependabot adds its own right after opening a
+# PR) starts a run that does nothing; it gets a group of its own so it
+# cannot cancel the PR's real run.
 concurrency:
-  group: build-matrix-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || 'publish' }}
+  group: build-matrix-${{ github.event_name != 'pull_request' && 'publish' || ((github.event.action != 'labeled' || github.event.label.name == 'build') && format('pr-{0}', github.event.pull_request.number) || format('label-{0}', github.run_id)) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -92,7 +96,7 @@ jobs:
   # docker/, _xl-base.txt) are listed in the summary but wait for the
   # monthly rebuild; dispatching the workflow with a version name
   # rebuilds one sooner on request. At most
-  # MONTHLY_PER_NIGHT of them (the oldest first) are rebuilt per night,
+  # MONTHLY_PER_NIGHT of them (rotating through the due ones) are rebuilt per night,
   # so the monthly rebuilds spread over the month instead of landing in
   # one large run.
   # One job scans everything remotely (Trivy reads the registry; nothing
@@ -258,9 +262,10 @@ jobs:
             if [ "${tier}" = current ] && [ "${#reasons[@]}" -eq 0 ] \
                && [ -s "${amd64_report}" ] && need_base; then
               drc=0
-              out="$(docker run --rm -v "${PWD}:/repo:ro" -v "${amd64_report}:/scan.json:ro" \
-                     -v "${pip_cache}:/home/jovyan/.cache/pip" \
-                     "${base}" python /repo/.github/scripts/drift.py \
+              # --entrypoint: the image's start.sh logs to stdout.
+              out="$(docker run --rm --entrypoint python -v "${PWD}:/repo:ro" \
+                     -v "${amd64_report}:/scan.json:ro" -v "${pip_cache}:/home/jovyan/.cache/pip" \
+                     "${base}" /repo/.github/scripts/drift.py \
                      --repo /repo --version "${v}" --trivy /scan.json)" || drc=$?
               case "${drc}" in
                 0) ;;
@@ -271,7 +276,7 @@ jobs:
                   if [ "${n}" -gt 3 ]; then first="${first}, ..."; fi
                   reasons+=("newer packages (${n}): ${first}")
                   ;;
-                *) notes+=("drift check gave no answer: ${out}") ;;
+                *) echo "${out}"; notes+=("drift check gave no answer: $(echo "${out}" | tail -n1)") ;;
               esac
             fi
             joined="$(printf '%s; ' "${reasons[@]}" "${notes[@]}")"
@@ -285,10 +290,15 @@ jobs:
               decision[$v]="due, next free nightly slot: ${joined}"
             fi
           done
-          # The oldest due monthly images, at most MONTHLY_PER_NIGHT.
-          while read -r _ v; do
+          # At most MONTHLY_PER_NIGHT due monthly images per night, taken
+          # from the due list (oldest first) at a start that moves one
+          # place each night, so an image whose rebuild keeps failing (and
+          # so stays oldest) cannot hold a slot forever.
+          mapfile -t due < <(printf '%s\n' "${monthly_due[@]}" | sed '/^$/d' | sort -rn | cut -d' ' -f2)
+          for ((i = 0; i < MONTHLY_PER_NIGHT && i < ${#due[@]}; i++)); do
+            v="${due[$(( (now / 86400 + i) % ${#due[@]} ))]}"
             decision[$v]="rebuild (monthly): ${decision[$v]#due, next free nightly slot: }"
-          done < <(printf '%s\n' "${monthly_due[@]}" | sed '/^$/d' | sort -rn | head -n "${MONTHLY_PER_NIGHT}")
+          done
           rebuild=()
           for v in "${all[@]}"; do
             [[ "${decision[$v]}" == rebuild* ]] && rebuild+=("${v}")
@@ -498,7 +508,9 @@ jobs:
   resolve:
     name: resolve touched versions
     needs: plan
-    if: ${{ github.event_name == 'pull_request' && needs.plan.outputs.touched != '[]' }}
+    # !cancelled(): plan's own dependency (scan-published) is skipped on
+    # PRs, and without a status function that skip would skip this job too.
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.plan.result == 'success' && needs.plan.outputs.touched != '[]' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:

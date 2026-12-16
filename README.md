@@ -31,7 +31,7 @@ security fix is available, older ones at least monthly.
   and rebuilds current images with a fixable HIGH/CRITICAL
   vulnerability, so upstream fixes arrive within a day, even when no
   commit lands. Current images are also rebuilt the night after a new
-  release of a package they contain (e.g. a Qiskit patch), monthly
+  release of a package their requirements name (e.g. a Qiskit patch), monthly
   images once a month (see [Rebuild tiers](#rebuild-tiers)).
 - **Rebuilt on request** — need a monthly image sooner? Open an issue
   naming the tag.
@@ -95,8 +95,8 @@ notebooks from the Qiskit documentation site should run unmodified.
 
 - **Current images** — the two newest Qiskit minors (now `2.6-*` and
   `2.5-*`). Scanned nightly, rebuilt within a day of a fixable
-  HIGH/CRITICAL vulnerability or of a new release of a package they
-  contain, and at least every 30 days.
+  HIGH/CRITICAL vulnerability or of a new release of a package their
+  requirements name, and at least every 30 days.
 - **Monthly images** — all older minors. Scanned nightly, but rebuilt
   only once a month, so a fix can take up to a month to arrive. If you
   need one sooner, open an issue naming the tag and we rebuild it.
@@ -157,7 +157,7 @@ badge Markdown, if you want one).
 | You want | Link to | Kept warm on mybinder | What changes |
 |---|---|---|---|
 | Fastest start, always the newest Qiskit | `latest-xl` | yes | jumps to each new Qiskit minor, which can break notebooks |
-| A fixed Qiskit minor with current fixes (the usual pick) | the newest minor's xl, now `2.5-xl` | yes, while it is the newest minor | security fixes within a day, patch releases within a week |
+| A fixed Qiskit minor with current fixes (the usual pick) | the newest minor's xl, now `2.5-xl` | yes, while it is the newest minor | security fixes and patch releases of its named packages within a day |
 | An exact, frozen environment (a course, a release) | a monthly snapshot, e.g. `2.5-xl-YYYYMMDD` | no | never; kept for 12 months ([Pinning](#pinning-an-image-downstream-projects)) |
 
 "Kept warm" means a scheduled job builds the image on mybinder.org's
@@ -310,7 +310,7 @@ snapshots: they cost it nothing until someone launches one.
 
 To stay current, bump the pin when a new snapshot appears. The newest
 snapshot for a version is the highest `<version>-YYYYMMDD` in the
-registry's tag list (`/v2/qubins/images/tags/list`), or the first
+registry's tag list (`/v2/qubins-org/images/tags/list`), or the first
 entry of that image's `snapshots` in [`versions.json`](#versionsjson-for-downstream-projects).
 Each snapshot is the same image, with the same signature, as that
 night's `<version>` tag, so `cosign verify` (below) works on it too.

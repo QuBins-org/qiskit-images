@@ -150,7 +150,7 @@ VERSIONS_DIR = REPO_ROOT / "versions"
 WORKFLOW_PATH = REPO_ROOT / ".github" / "workflows" / "build-matrix.yml"
 DOCKER_PREFIX = "ghcr.io/qubins-org/images"
 GHCR_HOST = "ghcr.io"
-GHCR_REPO = "qubins/images"  # lowercase to match GHCR canonicalisation
+GHCR_REPO = "qubins-org/images"  # lowercase to match GHCR canonicalisation
 SCHEMA_VERSION = 1
 
 

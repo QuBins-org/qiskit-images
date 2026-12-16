@@ -12,7 +12,7 @@
   // Canonical owner/repo. mybinder normalises to lowercase server-side
   // (we hit that subtlety in the warmup workflow). The case here is
   // mostly cosmetic; we keep it matching the GitHub org name as shown.
-  const REPO = "QuBins/qiskit-images";
+  const REPO = "QuBins-org/qiskit-images";
   const PAGES = "https://qubins.org";
 
   // Umami event-tracking helper. The Umami script loads with `defer`,
