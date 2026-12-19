@@ -90,7 +90,7 @@ USER root
 #
 # shadow too (added 2026-12-19): CVE-2026-150246 (HIGH, local privilege
 # escalation via a symlink race) hits the base's 1:4.17.4-2ubuntu3;
-# the security pocket carries the fix, 1:4.17.4-2ubuntu3.2.
+# 26.04 updates carry the fix, 1:4.17.4-2ubuntu3.2.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends --only-upgrade \
       libssl3t64 openssl openssl-provider-legacy apt libapt-pkg7.0 \
