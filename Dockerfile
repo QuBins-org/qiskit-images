@@ -87,10 +87,14 @@ USER root
 # glibc too (added 2026-12-16): CVE-2026-136270 (HIGH, privilege
 # escalation in AT_SECURE programs) hits the base's 2.43-2ubuntu2.4;
 # the security pocket carries the fix, 2.43-2ubuntu2.8.
+#
+# shadow too (added 2026-12-19): CVE-2026-150246 (HIGH, local privilege
+# escalation via a symlink race) hits the base's 1:4.17.4-2ubuntu3;
+# 26.04 updates carry the fix, 1:4.17.4-2ubuntu3.2.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends --only-upgrade \
       libssl3t64 openssl openssl-provider-legacy apt libapt-pkg7.0 \
-      libc6 libc-bin libc-gconv-modules-extra \
+      libc6 libc-bin libc-gconv-modules-extra login.defs passwd \
  && apt-get clean \
  && rm -rf /var/lib/apt/lists/* /var/log/apt /var/log/dpkg.log \
       /var/cache/ldconfig/aux-cache /var/lib/dpkg/*-old /var/cache/debconf/*-old \
