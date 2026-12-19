@@ -10,7 +10,7 @@
 # pymatching's CMake build looks for a plain `ar`, hence the symlink, and
 # fetches googletest with git, hence git in the toolchain.
 # Same base digest as below; Dependabot bumps both FROM lines together.
-FROM quay.io/jupyter/base-notebook:python-3.13@sha256:4ef9cfd552d265799bd9e959a87fb674da8cea738145ce49e7d286cb967ad1d7 AS wheels
+FROM quay.io/jupyter/base-notebook:python-3.14@sha256:5fc410c625424d1944d5670266a1686adba8c19d953e09d6e3d47c419af1257a AS wheels
 ARG QISKIT_VERSION
 USER root
 RUN --mount=type=bind,source=docker/build-wheels.txt,target=/tmp/build-wheels.txt \
@@ -35,7 +35,7 @@ print("source-built:", ", ".join(pins) or "none")'
 # go through the full Trivy + smoke gate like any other change.
 # Tag retained in the comment for human readability — the digest is
 # the source of truth.
-FROM quay.io/jupyter/base-notebook:python-3.13@sha256:4ef9cfd552d265799bd9e959a87fb674da8cea738145ce49e7d286cb967ad1d7
+FROM quay.io/jupyter/base-notebook:python-3.14@sha256:5fc410c625424d1944d5670266a1686adba8c19d953e09d6e3d47c419af1257a
 
 ARG QISKIT_VERSION
 ENV QISKIT_VERSION=${QISKIT_VERSION}
