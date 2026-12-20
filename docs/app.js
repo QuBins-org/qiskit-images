@@ -61,7 +61,9 @@
     const heroBtn = document.getElementById("qs-binder-xl");
     // Land on the welcome notebook every stub branch carries
     // (binder-stub/START-HERE.ipynb) instead of an empty Lab.
-    heroBtn.href = `https://mybinder.org/v2/gh/${REPO}/latest-xl?urlpath=${encodeURIComponent("lab/tree/START-HERE.ipynb")}`;
+    // Temporary: gesis.mybinder.org while mybinder.org answers 403
+    // (jupyterhub/mybinder.org-deploy#4048), as in launch/launch.js.
+    heroBtn.href = `https://gesis.mybinder.org/v2/gh/${REPO}/latest-xl?urlpath=${encodeURIComponent("lab/tree/START-HERE.ipynb")}`;
     heroBtn.addEventListener("click", () =>
       track("QuBins: hero launch click", { tag: "latest-xl" }));
     // Featured example cards (static hrefs in index.html → /launch/).

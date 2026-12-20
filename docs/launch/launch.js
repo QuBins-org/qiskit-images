@@ -36,11 +36,16 @@
 (() => {
   "use strict";
   const REPO = "QuBins-org/qiskit-images";
+  // Temporary: mybinder.org answers 403 to every launch
+  // (jupyterhub/mybinder.org-deploy#4048), so launches go to the GESIS
+  // member of the mybinder.org federation. Set back to
+  // "https://mybinder.org" once #4048 is fixed.
+  const BINDER = "https://gesis.mybinder.org";
   const params = new URLSearchParams(location.search);
 
   // `image` lands in the path of the mybinder URL we navigate to.
-  // A fixed `https://mybinder.org/...` prefix and the hardcoded REPO
-  // mean URL parsing keeps the host pinned to mybinder.org regardless
+  // A fixed `${BINDER}/...` prefix and the hardcoded REPO
+  // mean URL parsing keeps the host pinned to BINDER regardless
   // of the value — but we still constrain it to the real tag shape so
   // the invariant doesn't depend on subtle URL-parser reasoning and a
   // future refactor can't turn this into an open redirect. Anything
@@ -198,7 +203,7 @@
     let url;
     if (file) {
       const inner = `lab?fromURL=${encodeURIComponent(file)}`;
-      url = `https://mybinder.org/v2/gh/${REPO}/${image}?urlpath=${encodeURIComponent(inner)}`;
+      url = `${BINDER}/v2/gh/${REPO}/${image}?urlpath=${encodeURIComponent(inner)}`;
     } else if (repo) {
       let repoName = "repo";
       try {
@@ -219,27 +224,27 @@
           : path ? `lab/tree/${repoName}/${path}`
           : `lab/tree/${repoName}`);
       const innerEncoded = encodeURIComponent("git-pull?" + inner.toString());
-      url = `https://mybinder.org/v2/gh/${REPO}/${image}?urlpath=${innerEncoded}`;
+      url = `${BINDER}/v2/gh/${REPO}/${image}?urlpath=${innerEncoded}`;
     } else {
       // Bare launch: open the welcome notebook every stub branch carries
       // (binder-stub/START-HERE.ipynb) rather than an empty Lab. Not on
       // a "continue anyway" launch: retired stubs predate the notebook.
       url = params.get("checked") === "1"
-        ? `https://mybinder.org/v2/gh/${REPO}/${image}`
-        : `https://mybinder.org/v2/gh/${REPO}/${image}?urlpath=${encodeURIComponent("lab/tree/START-HERE.ipynb")}`;
+        ? `${BINDER}/v2/gh/${REPO}/${image}`
+        : `${BINDER}/v2/gh/${REPO}/${image}?urlpath=${encodeURIComponent("lab/tree/START-HERE.ipynb")}`;
     }
 
     // Belt-and-braces: never wire a navigation sink to anything whose
-    // origin isn't mybinder.org. With the inputs above this can't fail,
+    // origin isn't BINDER. With the inputs above this can't fail,
     // but asserting it here means any future change that weakens the
     // construction degrades to the safe default instead of silently
     // becoming an open redirect.
     try {
-      if (new URL(url).origin !== "https://mybinder.org") {
-        url = `https://mybinder.org/v2/gh/${REPO}/latest-xl`;
+      if (new URL(url).origin !== BINDER) {
+        url = `${BINDER}/v2/gh/${REPO}/latest-xl`;
       }
     } catch (_) {
-      url = `https://mybinder.org/v2/gh/${REPO}/latest-xl`;
+      url = `${BINDER}/v2/gh/${REPO}/latest-xl`;
     }
 
     // Reveal fallback first (in case the redirect is blocked) and only
