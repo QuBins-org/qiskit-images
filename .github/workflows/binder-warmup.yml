@@ -171,6 +171,11 @@ jobs:
               for m in "${MEMBERS[@]}"; do lines+=("${t} ${m}"); done
             else
               lines+=("${t} https://mybinder.org")
+              # Temporary, while mybinder.org answers 403 and qubins.org
+              # launches on GESIS (docs/launch/launch.js BINDER,
+              # jupyterhub/mybinder.org-deploy#4048): warm GESIS too.
+              # Drop this line when BINDER goes back to mybinder.org.
+              lines+=("${t} https://gesis.mybinder.org")
             fi
           done
           printf 'warm: %s\n' "${lines[@]}"
