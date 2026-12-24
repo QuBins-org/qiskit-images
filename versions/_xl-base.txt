@@ -9,12 +9,14 @@
 # is per-minor-pinned and stays in the per-minor file.
 
 # Security floor: CVE-2026-69244 (HIGH) in aiohttp 3.14.1 (fixed 3.14.3).
-# aiohttp is transitive here (via qiskit-serverless -> Ray), so it only
+# aiohttp is transitive here (via qiskit-serverless, directly or through
+# Ray), so it only
 # ships in xl/xxl/rise flavors — hence the floor lives in this xl-only file
 # rather than the Dockerfile's all-flavor pip-upgrade line. A patch bump,
 # in range of Ray/serverless's aiohttp caps. Drop once the pinned ecosystem
-# resolves aiohttp >=3.14.4 on its own. Added 2026-08-06.
-aiohttp>=3.14.4
+# resolves aiohttp >=3.14.5 on its own. Added 2026-08-06; raised to the
+# current patch release, 3.14.5, on 2026-12-24.
+aiohttp>=3.14.5
 
 ffsim; sys.platform != 'win32'
 jupyterlab-open-url-parameter
