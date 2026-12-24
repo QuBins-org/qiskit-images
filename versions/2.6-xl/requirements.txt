@@ -1,4 +1,4 @@
-# Pinned reproducible environment for Qiskit 2.5 (XL flavor).
+# Pinned reproducible environment for Qiskit 2.6 (XL flavor).
 # Based on Qiskit-documentation's nb-tester requirements (scripts/nb-tester/
 # requirements.txt) plus pylatexenc, pandas, and nbgitpuller for notebook
 # authoring/distribution.
@@ -26,45 +26,30 @@
 
 -r ../_xl-base.txt
 
-qiskit[all]~=2.6.0
-# The runtime / serverless / catalog trio now tracks upstream's
-# nb-tester set verbatim, because that is what the docs notebooks are
-# actually tested against. Previously xl held runtime at 0.45 so that
-# the xxl flavor -- which chains this file and adds
-# qiskit-ibm-transpiler -- could resolve: transpiler 0.18 requires
-# serverless ~=0.30.
+qiskit[all]~=2.6.3
+# The runtime / serverless / catalog trio moves together: each serverless
+# release allows only a narrow runtime range and catalog pins serverless,
+# so check all three when bumping one.
 #
-# That constraint is gone. transpiler 0.18 imports
-# qiskit.synthesis.linear.linear_matrix_utils, which qiskit 2.5
-# removed (it is still present in 2.4), so it cannot work on this
-# minor at all, and 0.18 is the latest release. Upstream reached the
-# same conclusion and has the transpiler line commented out. 2.5-xxl
-# now does too, so nothing chains a conflicting serverless pin and xl
-# is free to follow upstream.
-#
-# Holding runtime at 0.45 cost ~12 of the current docs notebooks,
-# which import Executor, QuantumProgram, NoiseLearner and
-# qiskit_ibm_runtime.circuit -- all added after 0.45 (QuBins#148).
-#
-# 0.47 -> 0.49 (QuBins#157): upstream moved its pin after this file
-# first adopted the trio, and the point of the trio is to track them.
-# serverless 0.35.1 allows >=0.47,<0.50 so either works, but 0.49 is
-# also the floor serverless 0.36 will require, so staying on 0.47
-# blocks any future serverless bump. 0.50 is deliberately NOT taken:
-# both serverless 0.35 and 0.36 cap below it, which is what broke
-# doQumentation#958.
-qiskit-ibm-runtime~=0.50.0
+# Runtime stays at 0.51, behind upstream's 0.52. Tested in the 2.6-xl
+# image on 2026-12-24, 0.52.1 and 0.53.0 both break:
+#   - `import qiskit_addon_obp` (0.3.0, the latest): it imports
+#     qiskit_ibm_runtime.utils.noise_learner_result, removed in 0.52.
+#   - EstimatorV2 in local mode on a large fake backend (FakeFez): Aer
+#     stops with "a circuit requires more memory than max_memory_mb".
+# Check both before moving on.
+qiskit-ibm-runtime~=0.51.0
 qiskit-aer~=0.18
-qiskit-serverless~=0.37.0
-qiskit-ibm-catalog~=0.21.0
-qiskit-addon-sqd~=0.14.0
+qiskit-serverless~=0.38.0
+qiskit-ibm-catalog~=0.22.0
+qiskit-addon-sqd~=0.15.0
 qiskit-addon-utils~=0.4.0
 # [tenpy] matches upstream: several notebooks import tenpy through mpf.
 # On aarch64 physics-tenpy comes from the wheels stage (see the top).
 qiskit-addon-mpf[tenpy]~=0.3.0
-qiskit-addon-aqc-tensor[aer,quimb-jax]~=0.3.1; sys.platform != 'darwin'
+qiskit-addon-aqc-tensor[aer,quimb-jax]~=0.3.2; sys.platform != 'darwin'
 qiskit-addon-obp~=0.3.0
-qiskit-addon-cutting~=0.10.0
+qiskit-addon-cutting~=0.10.1
 # Upstream pins 0.14.1; 0.14.2 is a patch ahead and stays.
 qiskit-experiments~=0.14.2
 # Pinned to upstream's version. On aarch64 it and its dependency
@@ -89,22 +74,22 @@ gem-suite~=0.2.0
 # aarch64. None needs a marker. That was verified against PyPI rather
 # than assumed -- the physics-tenpy sdist broke both arm64 builds
 # earlier on this same line of work.
-qiskit-addon-pna~=0.2.0
+qiskit-addon-pna~=0.2.1
 qiskit-addon-slc~=0.2.0
 qiskit-addon-opt-mapper~=0.1.0
 qiskit-basis-constructor~=0.1.0
-qiskit-paulice~=0.2.1
-samplomatic~=0.21.0
+qiskit-paulice~=0.3.0
+samplomatic~=0.22.0
 qctrl-visualizer~=11.0.0
-category_encoders~=2.11.2
+category_encoders~=2.13.0
 imbalanced-learn~=0.14.2
 # Surfaced by the first weekly drift report (QuBins#161). qrmi is a
 # Rust extension but ships cp311-abi3 manylinux_2_28 wheels for both
 # x86_64 and aarch64, so it installs on 3.13 without a toolchain;
-# qiskit-mitigation is pure python. Both checked against PyPI for
+# so does qiskit-mitigation since 0.3. Both checked against PyPI for
 # arch, interpreter tag and requires_python before adding.
-qrmi~=0.26.4
-qiskit-mitigation~=0.1.1
+qrmi~=0.29.2
+qiskit-mitigation~=0.3.0
 # Not in upstream's nb-tester list, but imported by current docs
 # notebooks (doQumentation sweep, 2026-10-19). Wheels for x86_64 and
 # aarch64, checked by installing into the published image on both arches.
