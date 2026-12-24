@@ -27,9 +27,9 @@
 -r ../_xl-base.txt
 
 qiskit[all]~=2.6.3
-# The runtime / serverless / catalog trio moves together: each serverless
-# release allows only a narrow runtime range and catalog pins serverless,
-# so check all three when bumping one.
+# The runtime / serverless / catalog trio moves together: serverless
+# limits the runtime versions it accepts and catalog pins serverless, so
+# check all three when bumping one.
 #
 # Runtime stays at 0.51, behind upstream's 0.52. Tested in the 2.6-xl
 # image on 2026-12-24, 0.52.1 and 0.53.0 both break:
@@ -37,7 +37,9 @@ qiskit[all]~=2.6.3
 #     qiskit_ibm_runtime.utils.noise_learner_result, removed in 0.52.
 #   - EstimatorV2 in local mode on a large fake backend (FakeFez): Aer
 #     stops with "a circuit requires more memory than max_memory_mb".
-# Check both before moving on.
+# Check both before moving on. Runtime 0.52 also needs a newer serverless
+# (0.38.0 caps it below 0.52), and 0.52.1 and 0.53.0 require exactly
+# qiskit-mitigation 0.1.1, which conflicts with the 0.3 pin below.
 qiskit-ibm-runtime~=0.51.0
 qiskit-aer~=0.18
 qiskit-serverless~=0.38.0
